@@ -2,7 +2,7 @@
   <img src="docs/images/banner.svg" alt="TG-Archive-iOS" width="900"/>
 </h1>
 
-TG Archive is the iPhone reader for [Telegram-Archive](https://github.com/GeiserX/Telegram-Archive), the open-source server you run yourself to back up your chats. Point it at your server, sign in with a viewer account or a share link, and read, search and open your archived chats natively on the iPhone.
+TG Archive is the iPhone and iPad reader for [Telegram-Archive](https://github.com/GeiserX/Telegram-Archive), the open-source server you run yourself to back up your chats. Point it at your server, sign in with a viewer account or a share link, and read, search and open your archived chats natively on the iPhone or iPad.
 
 TG Archive is part of the open-source Telegram-Archive project and is independent of Telegram; the server you run uses the Telegram API.
 
@@ -17,7 +17,7 @@ Status: v0.2.1 is being prepared for TestFlight and the App Store.
 - **Media.** Zoomable photos, videos and round videos through AVKit, voice notes and audio with their transcripts, documents in Quick Look, and the share sheet when the login allows downloads.
 - **Search.** Every message the login can see, with a jump to the hit inside its chat.
 - **One clean session.** The session cookie lives in the Keychain on this device. The app holds one server session and ends it when you sign out, so it never pushes out a browser session.
-- **Native.** SwiftUI, Swift 6, iOS 18, iPhone, English and Spanish, no third-party packages, no web views.
+- **Native.** SwiftUI, Swift 6, iOS 18, iPhone and iPad, English and Spanish, no third-party packages, no web views.
 
 ## Quick start
 

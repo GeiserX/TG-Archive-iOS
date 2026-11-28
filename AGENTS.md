@@ -1,6 +1,6 @@
 # TG-Archive-iOS: agent notes
 
-TG Archive is the read-only iPhone client for a self-hosted
+TG Archive is the read-only iPhone and iPad client for a self-hosted
 [Telegram-Archive](https://github.com/GeiserX/Telegram-Archive) server. SwiftUI, Swift 6, iOS 18, no
 third-party packages. The one design the code follows is [docs/DESIGN.md](docs/DESIGN.md); read it
 before changing anything.

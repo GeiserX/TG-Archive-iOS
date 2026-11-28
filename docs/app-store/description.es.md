@@ -12,7 +12,7 @@ Lee tu copia autoalojada
 
 ## Promotional text
 
-Tu copia de chats en el iPhone: recorre chats y temas, abre fotos, vídeos y notas de voz, y busca en todos los mensajes, directamente desde tu propio servidor.
+Tu copia de chats en el iPhone o el iPad: recorre chats y temas, abre fotos, vídeos y notas de voz, y busca en todos los mensajes, directamente desde tu propio servidor.
 
 ## Keywords
 
@@ -20,7 +20,7 @@ chat,historial,servidor,visor,mensajes,buscar,lector,respaldo,código abierto,pr
 
 ## Description
 
-TG Archive es el lector de la copia de tus chats que guarda Telegram-Archive, el servidor de código abierto que ejecutas tú mismo. Escribe la dirección de tu servidor, inicia sesión con una cuenta de lector o pega un enlace compartido, y lee tus chats guardados de forma nativa en el iPhone.
+TG Archive es el lector de la copia de tus chats que guarda Telegram-Archive, el servidor de código abierto que ejecutas tú mismo. Escribe la dirección de tu servidor, inicia sesión con una cuenta de lector o pega un enlace compartido, y lee tus chats guardados de forma nativa en el iPhone o el iPad.
 
 QUÉ PUEDES HACER
 - Recorrer la lista de chats con vistas previas, carpetas, chats archivados y temas de foros.

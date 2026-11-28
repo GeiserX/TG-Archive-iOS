@@ -12,7 +12,7 @@ Read your self-hosted backup
 
 ## Promotional text
 
-Your chat backup on your iPhone: browse chats and topics, open photos, videos and voice notes, and search every message, straight from your own server.
+Your chat backup on your iPhone or iPad: browse chats and topics, open photos, videos and voice notes, and search every message, straight from your own server.
 
 ## Keywords
 
@@ -20,7 +20,7 @@ chat,history,viewer,messages,search,reader,homelab,open source,privacy,GPL,serve
 
 ## Description
 
-TG Archive is the reader for the chat backup kept by Telegram-Archive, the open-source server you run yourself. Enter your server's address, sign in with a viewer account or paste a share link, and read your backed-up chats natively on your iPhone.
+TG Archive is the reader for the chat backup kept by Telegram-Archive, the open-source server you run yourself. Enter your server's address, sign in with a viewer account or paste a share link, and read your backed-up chats natively on your iPhone or iPad.
 
 WHAT YOU CAN DO
 - Browse your chat list with previews, folders, archived chats and forum topics.
