@@ -17,7 +17,7 @@ settings:
     DEVELOPMENT_TEAM: 624WUVM8B4
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    TARGETED_DEVICE_FAMILY: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: NO
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -51,12 +51,19 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # An iPad app must support all four orientations, or App Store upload fails (error 90474). Never
+        # UIRequiresFullScreen: the app resizes with the iPad's windows instead.
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.geiserx.tgarchive
-        # iPhone only. Set per target: XcodeGen's target default ("1,2") overrides the project-level value,
-        # and an iPad build must support all four orientations or App Store upload fails (error 90474).
-        TARGETED_DEVICE_FAMILY: "1"
+        # iPhone and iPad. Set on every target: XcodeGen's target default overrides the project-level value.
+        # The iPad layout is docs/DESIGN.md section 3.8.
+        TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
@@ -79,7 +86,7 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: io.github.geiserx.tgarchive.tests
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
     dependencies:
       - target: TGArchive
 
@@ -92,7 +99,7 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: io.github.geiserx.tgarchive.uitests
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         TEST_TARGET_NAME: TGArchive
     dependencies:
       - target: TGArchive
