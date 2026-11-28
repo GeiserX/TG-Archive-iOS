@@ -43,7 +43,7 @@ final class ViewerTests: DemoTestCase {
         try launchSignedOut()
         signIn(username: Demo.viewerUsername, password: Demo.viewerPassword)
 
-        tabBar.buttons["Search"].tap()
+        tab(1).tap()
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
@@ -76,7 +76,7 @@ final class ViewerTests: DemoTestCase {
         let banner = element("banner.message")
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
         XCTAssertEqual(banner.label, "Wrong username or password.")
-        XCTAssertFalse(tabBar.exists)
+        XCTAssertFalse(tab(2).exists)
         XCTAssertTrue(app.buttons["signin.submit"].exists)
     }
 }

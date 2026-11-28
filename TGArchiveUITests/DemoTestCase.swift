@@ -47,6 +47,29 @@ class DemoTestCase: XCTestCase {
         app.signOutIfSignedIn()
     }
 
+    /// Opens the archive bundled in the app with "Try the Demo". It needs no demo server.
+    func startDemo(file: StaticString = #filePath, line: UInt = #line) {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        self.app = app
+        app.launch()
+        app.signOutIfSignedIn()
+        if element("signin.changeServer").waitForExistence(timeout: 2) {
+            element("signin.changeServer").tap()
+        }
+        XCTAssertTrue(element("connect.address").waitForExistence(timeout: 10), "no connect screen",
+                      file: file, line: line)
+        // On a short screen the button is below the fold, where the form has not made its row yet.
+        let demo = app.buttons["connect.demo"]
+        for _ in 0..<4 where !(demo.exists && demo.isHittable) {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(demo.waitForExistence(timeout: 5), "no Try the Demo button", file: file, line: line)
+        demo.tap()
+        XCTAssertTrue(element("demo.banner").waitForExistence(timeout: 10), "the demo is not labelled",
+                      file: file, line: line)
+    }
+
     // MARK: Elements
 
     func element(_ identifier: String) -> XCUIElement {
@@ -61,7 +84,11 @@ class DemoTestCase: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text))
     }
 
-    var tabBar: XCUIElement { app.tabBars.firstMatch }
+    /// True on an iPad, where a chat opens beside the list and the tabs sit at the top.
+    var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// The Chats (0), Search (1) or Settings (2) tab.
+    func tab(_ index: Int) -> XCUIElement { app.tabButton(index) }
 
     /// Waits until one of the elements exists and returns it.
     @discardableResult
@@ -124,8 +151,8 @@ class DemoTestCase: XCTestCase {
         XCTAssertTrue(submit.isEnabled, "the sign-in button is disabled", file: file, line: line)
         submit.tap()
         let banner = element("banner.message")
-        waitForAny([tabBar, banner], file: file, line: line)
-        XCTAssertTrue(tabBar.exists, "not signed in: \(banner.exists ? banner.label : "no tab bar")",
+        waitForAny([tab(2), banner], file: file, line: line)
+        XCTAssertTrue(tab(2).exists, "not signed in: \(banner.exists ? banner.label : "no tabs")",
                       file: file, line: line)
     }
 
@@ -197,7 +224,9 @@ class DemoTestCase: XCTestCase {
                       "\(title) shows no message", file: file, line: line)
     }
 
+    /// Leaves an open chat for the list. On an iPad the chat sits beside the list, so there is nothing to leave.
     func goBack() {
+        guard !isPad else { return }
         app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
     }
 
@@ -208,21 +237,30 @@ class DemoTestCase: XCTestCase {
 }
 
 extension XCUIApplication {
+    /// The Chats (0), Search (1) or Settings (2) tab. An iPhone shows them in a tab bar, found by position, since
+    /// a launch without the English arguments may be in Spanish. An iPad shows them at the top, where they are
+    /// not a tab bar but plain buttons, found by their English or Spanish name.
+    func tabButton(_ index: Int) -> XCUIElement {
+        let tabBar = tabBars.firstMatch
+        if tabBar.exists { return tabBar.buttons.element(boundBy: index) }
+        let names = [["Chats"], ["Search", "Buscar"], ["Settings", "Ajustes"]][index]
+        return buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
+    }
+
     /// Ends the session when the app opened signed in, and returns whether it did. The app is then on the
     /// sign-in screen; a fresh launch shows the connect screen.
     @discardableResult
     func signOutIfSignedIn(file: StaticString = #filePath, line: UInt = #line) -> Bool {
-        let tabBar = tabBars.firstMatch
+        let settingsTab = tabButton(2)
         let deadline = Date().addingTimeInterval(20)
-        let screens = [tabBar, descendants(matching: .any)["connect.address"].firstMatch,
+        let screens = [settingsTab, descendants(matching: .any)["connect.address"].firstMatch,
                        descendants(matching: .any)["signin.submit"].firstMatch]
         while !screens.contains(where: { $0.exists }) && Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
         XCTAssertTrue(screens.contains(where: { $0.exists }), "the app shows no known screen", file: file, line: line)
-        guard tabBar.exists else { return false }
-        // Settings is the third tab; by position, since a launch without the English arguments may be in Spanish.
-        tabBar.buttons.element(boundBy: 2).tap()
+        guard settingsTab.exists else { return false }
+        settingsTab.tap()
         let signOut = descendants(matching: .any)["settings.signOut"].firstMatch
         XCTAssertTrue(signOut.waitForExistence(timeout: 10), file: file, line: line)
         for _ in 0..<8 where !signOut.isHittable {
