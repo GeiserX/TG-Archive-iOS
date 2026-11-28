@@ -6,26 +6,36 @@ struct MainTabView: View {
     let session: Session
 
     @Environment(SessionStore.self) private var store
-    /// The user closed the launch check's offline banner.
-    @State private var problemDismissed = false
 
     var body: some View {
-        TabView {
-            Tab("tab.chats", systemImage: "bubble.left.and.bubble.right") {
-                ChatListView(session: session)
-            }
-            Tab("tab.search", systemImage: "magnifyingglass") {
-                SearchView(session: session)
-            }
-            Tab("tab.settings", systemImage: "gearshape") {
-                SettingsView(session: session)
-            }
-        }
-        .errorBanner(problemDismissed ? nil : store.connectionProblem, dismiss: { problemDismissed = true })
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // The banners sit above the tabs, never in an inset over them: the tabs' navigation bars do not move
+        // below a safe-area inset, so a banner there covered the Back button and took its taps.
+        VStack(spacing: 0) {
             if session.isDemo { demoBanner }
+            if let problem = store.connectionProblem, !problem.isCancellation {
+                ErrorBanner(message: problem.message, dismiss: { store.dismissConnectionProblem() })
+                    .padding(.leading, Self.windowControlsInset)
+                    .padding(.bottom, 4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            TabView {
+                Tab("tab.chats", systemImage: "bubble.left.and.bubble.right") {
+                    ChatListView(session: session)
+                }
+                Tab("tab.search", systemImage: "magnifyingglass") {
+                    SearchView(session: session)
+                }
+                Tab("tab.settings", systemImage: "gearshape") {
+                    SettingsView(session: session)
+                }
+            }
         }
+        .animation(.default, value: store.connectionProblem)
     }
+
+    /// An iPad window draws its controls in its top-leading corner, over whatever is there. The banners start
+    /// after them.
+    private static let windowControlsInset: CGFloat = DeviceLayout.isPad ? 68 : 0
 
     /// Says on every screen that this is the bundled demo, not someone's archive, with the way out.
     private var demoBanner: some View {
@@ -42,6 +52,7 @@ struct MainTabView: View {
         }
         .font(.footnote)
         .padding(.horizontal, 16)
+        .padding(.leading, Self.windowControlsInset)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .background(.tint.opacity(0.15))

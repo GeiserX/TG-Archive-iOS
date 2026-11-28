@@ -155,6 +155,11 @@ final class SessionStore {
         defaults.set(true, forKey: Keys.installMarker)
     }
 
+    /// The user closed the launch check's banner.
+    func dismissConnectionProblem() {
+        connectionProblem = nil
+    }
+
     /// The launch check, run after the archive is already showing.
     private func verify(_ session: Session) async {
         do {
