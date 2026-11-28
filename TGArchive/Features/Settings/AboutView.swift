@@ -47,6 +47,7 @@ struct AboutView: View {
                 Text("about.license.footer")
             }
         }
+        .readableContentWidth()
         .navigationTitle(Text("about.title"))
         .navigationBarTitleDisplayMode(.inline)
     }

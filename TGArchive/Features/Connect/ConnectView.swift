@@ -38,7 +38,11 @@ struct ConnectView: View {
                     }
                 }
             }
+            .readableContentWidth()
             .errorBanner(errorMessage, retry: retry)
+            // An iPad window draws its controls in the top-leading corner. The bar, empty here, keeps the
+            // banner below them.
+            .toolbar(DeviceLayout.isPad ? .visible : .automatic, for: .navigationBar)
             .toolbar {
                 if let onCancel {
                     ToolbarItem(placement: .cancellationAction) {

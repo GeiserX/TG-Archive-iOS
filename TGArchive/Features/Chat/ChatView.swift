@@ -8,10 +8,22 @@ struct ChatView: View {
     @Environment(SessionStore.self) private var store: SessionStore?
     @Environment(ChatAvailability.self) private var availability: ChatAvailability?
     @Environment(\.dismiss) private var dismiss
+    /// Set on an iPad, where the chat sits beside the list and `dismiss` would not close it.
+    @Environment(\.closeChat) private var closeChat
     @State private var model: ChatThreadModel
     @State private var position = ScrollPosition(idType: Int.self)
     /// The thread shows where it should: at the bottom, or at the anchor. Newer pages wait for it.
     @State private var settled = false
+    /// The messages last seen on screen, so a change of width can bring them back.
+    @State private var visibleIDs: [Int] = []
+    /// The messages on screen right now, empty while the lazy stack draws none.
+    @State private var onScreen: [Int] = []
+    /// The thread's width. A resized iPad window rewraps every row, and the old offset can point past them.
+    @State private var width: CGFloat = 0
+    /// The message to bring back once a change of width settles.
+    @State private var keptID: Int?
+    /// The width the scroll view last started from.
+    @State private var layoutWidth: CGFloat = 0
 
     init(session: Session, ref: String, title: String?, topicID: Int? = nil, anchor: Int? = nil) {
         self.session = session
@@ -44,12 +56,56 @@ struct ChatView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
             .scrollTargetLayout()
+            // On an iPad the bubbles keep to a centred column, so the two sides of a chat stay near each other.
+            .frame(maxWidth: DeviceLayout.isPad ? ReadableWidth.thread : nil)
+            .frame(maxWidth: .infinity)
         }
+        // A new scroll view once a change of width settles: an old one keeps the lazy stack's stale estimate
+        // of the rows it has not drawn, and can rest on an empty stretch past the last row.
+        .id(layoutWidth)
         // Bottom only for the first offset. A bottom anchor for size changes makes the lazy stack loop near
         // the top, where rows of other heights keep changing its estimated size; an older page is pinned to
         // the message that was on top instead (`loadOlder`).
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($position)
+        .padScrollEdge()
+        .onScrollTargetVisibilityChange(idType: Int.self) { ids in
+            onScreen = ids
+            if !ids.isEmpty { visibleIDs = ids }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
+            if width > 0 && abs(newWidth - width) > 1 && keptID == nil {
+                // The hit the thread opened at while it is on screen, otherwise the message in the middle.
+                if let anchor = model.anchor, visibleIDs.isEmpty || visibleIDs.contains(anchor) {
+                    keptID = anchor
+                } else if !visibleIDs.isEmpty {
+                    keptID = visibleIDs[visibleIDs.count / 2]
+                }
+            }
+            width = newWidth
+        }
+        .task(id: width) {
+            // Wait for the rows to finish rewrapping, then show the same messages again.
+            guard settled, let kept = keptID else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            if Task.isCancelled { return }
+            // The new scroll view starts at the kept message, as a thread starts at its anchor.
+            position.scrollTo(id: kept, anchor: .center)
+            layoutWidth = width
+            // Rows measured on the way change the new stack's estimate. Place the message again until it is
+            // on screen, a few times at most.
+            for _ in 0..<5 {
+                if Task.isCancelled { return }
+                position.scrollTo(id: kept, anchor: .center)
+                try? await Task.sleep(for: .milliseconds(150))
+                if Task.isCancelled { return }
+                position.scrollTo(id: kept, anchor: .center)
+                try? await Task.sleep(for: .milliseconds(150))
+                if onScreen.contains(kept) { break }
+            }
+            if Task.isCancelled { return }
+            keptID = nil
+        }
         .overlay { emptyState }
         .overlay(alignment: .bottomTrailing) { jumpButton }
         .errorBanner(model.error, retry: { Task { await model.retry() } })
@@ -88,7 +144,9 @@ struct ChatView: View {
             if gone { availability?.chatWentAway() }
         }
         .alert(Text("chat.unavailable"), isPresented: .constant(model.isUnavailable)) {
-            Button("chat.unavailable.ok") { dismiss() }
+            Button("chat.unavailable.ok") {
+                if let closeChat { closeChat() } else { dismiss() }
+            }
         }
     }
 

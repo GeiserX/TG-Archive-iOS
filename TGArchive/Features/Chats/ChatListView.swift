@@ -1,14 +1,23 @@
 import SwiftUI
 
-/// The Chats tab: the chat list in its own navigation stack.
+/// The Chats tab: the chat list in its own navigation stack on an iPhone, and beside the open chat on an iPad.
 struct ChatListView: View {
     let session: Session
     @State private var availability = ChatAvailability()
+    @State private var navigation = ChatNavigation()
 
     var body: some View {
-        NavigationStack {
-            ChatListScreen(session: session, archived: false)
-                .chatRoutes(session: session)
+        Group {
+            if DeviceLayout.isPad {
+                ChatSplitView(session: session, navigation: $navigation, empty: .chats) {
+                    ChatListScreen(session: session, archived: false)
+                }
+            } else {
+                NavigationStack {
+                    ChatListScreen(session: session, archived: false)
+                        .chatRoutes(session: session)
+                }
+            }
         }
         .environment(availability)
     }
@@ -52,7 +61,8 @@ struct ChatListScreen: View {
 
     var body: some View {
         List {
-            if let error = model.error {
+            // The launch check's banner already says it when it is the same error.
+            if let error = model.error, error != store?.connectionProblem {
                 Section {
                     ErrorRow(error: error) { await model.retry() }
                 }
@@ -71,6 +81,7 @@ struct ChatListScreen: View {
                 NavigationLink(value: route(for: chat)) {
                     ChatRow(chat: chat)
                 }
+                .selectedRow(route(for: chat))
             }
             if model.hasMore && model.error == nil {
                 ProgressView()
@@ -80,6 +91,7 @@ struct ChatListScreen: View {
             }
         }
         .listStyle(.plain)
+        .padScrollEdge()
         .overlay { emptyState }
         .navigationTitle(archived ? Text("chats.archived.title") : Text("chats.title"))
         .searchable(text: $search, prompt: Text("chats.search.prompt"))
@@ -160,17 +172,23 @@ struct ErrorRow: View {
     @State private var retrying = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(error.message, systemImage: "exclamationmark.triangle")
+        // Retry lines up with the sentence, not with the icon.
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(.secondary)
-            Button("list.retry") {
-                retrying = true
-                Task {
-                    await retry()
-                    retrying = false
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(error.message)
+                    .foregroundStyle(.secondary)
+                Button("list.retry") {
+                    retrying = true
+                    Task {
+                        await retry()
+                        retrying = false
+                    }
                 }
+                .disabled(retrying)
             }
-            .disabled(retrying)
         }
         .padding(.vertical, 4)
     }

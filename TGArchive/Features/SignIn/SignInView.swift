@@ -70,6 +70,7 @@ struct SignInView: View {
                     Text("signin.footer.oneSession")
                 }
             }
+            .readableContentWidth()
             .navigationTitle(Text("signin.title"))
             .navigationBarTitleDisplayMode(.inline)
             .errorBanner(model.error?.message)

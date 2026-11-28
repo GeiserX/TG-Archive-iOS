@@ -97,14 +97,14 @@
 "settings.stats.lastBackup" = "Last backup";
 "settings.clearCache" = "Clear Cache";
 "settings.clearCache.done" = "Cache cleared";
-"settings.clearCache.footer" = "Removes the photos and files kept on this iPhone. They download again when you open them.";
+"settings.clearCache.footer" = "Removes the photos and files kept on this device. They download again when you open them.";
 "settings.about" = "About";
 "settings.signOut" = "Sign Out";
 "settings.signOut.confirm.title" = "Sign out of this server?";
-"settings.signOut.confirm.message" = "TG Archive ends its session on your server and removes everything it kept on this iPhone.";
+"settings.signOut.confirm.message" = "TG Archive ends its session on your server and removes everything it kept on this device.";
 "settings.disconnect" = "Disconnect";
 "settings.disconnect.confirm.title" = "Disconnect from this server?";
-"settings.disconnect.confirm.message" = "TG Archive removes everything it kept on this iPhone.";
+"settings.disconnect.confirm.message" = "TG Archive removes everything it kept on this device.";
 
 /* About. */
 "about.title" = "About";
@@ -233,3 +233,9 @@
 "chat.voice.unsupported" = "This voice note can't be played on this device";
 "chat.voice.unsupported.transcript" = "This voice note can't be played on this device. Its transcript is below.";
 "chat.audio.unsupported" = "This file can't be played on this device";
+
+/* iPad: the detail column before a chat is open */
+"split.chats.empty.title" = "Choose a Chat";
+"split.chats.empty.message" = "Pick a chat from the list to read it here.";
+"split.search.empty.title" = "Open a Result";
+"split.search.empty.message" = "Open a result to read it in its chat, at the message.";
