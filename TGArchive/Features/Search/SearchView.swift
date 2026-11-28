@@ -1,14 +1,21 @@
 import SwiftUI
 
-/// The Search tab: every message the login sees, searched on the server, in its own navigation stack.
-/// A hit opens its chat at the message.
+/// The Search tab: every message the login sees, searched on the server, in its own navigation stack on an
+/// iPhone. A hit opens its chat at the message: on top of the results on an iPhone, beside them on an iPad.
 struct SearchView: View {
     let session: Session
+    @State private var navigation = ChatNavigation()
 
     var body: some View {
-        NavigationStack {
-            SearchScreen(session: session)
-                .chatRoutes(session: session)
+        if DeviceLayout.isPad {
+            ChatSplitView(session: session, navigation: $navigation, empty: .search) {
+                SearchScreen(session: session)
+            }
+        } else {
+            NavigationStack {
+                SearchScreen(session: session)
+                    .chatRoutes(session: session)
+            }
         }
     }
 }
@@ -35,6 +42,7 @@ struct SearchScreen: View {
                 NavigationLink(value: hit.route) {
                     SearchRow(hit: hit, query: model.appliedQuery ?? "")
                 }
+                .selectedRow(hit.route)
             }
             if model.canLoadMore {
                 ProgressView()
@@ -53,6 +61,7 @@ struct SearchScreen: View {
             }
         }
         .listStyle(.plain)
+        .padScrollEdge()
         .overlay { emptyState }
         .navigationTitle(Text("tab.search"))
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always),

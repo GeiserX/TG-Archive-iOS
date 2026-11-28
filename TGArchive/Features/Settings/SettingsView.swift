@@ -93,6 +93,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.signOut")
                 }
             }
+            .readableContentWidth()
             .navigationTitle(Text("settings.title"))
             .errorBanner(model.error, retry: reload)
             .task { await model.load(session, store: store) }

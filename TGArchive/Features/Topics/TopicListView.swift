@@ -21,12 +21,15 @@ struct TopicListView: View {
                 }
             }
             ForEach(model.topics) { topic in
-                NavigationLink(value: Route.chat(ref: model.ref, title: TopicRow.title(of: topic), topicID: topic.id)) {
+                let route = Route.chat(ref: model.ref, title: TopicRow.title(of: topic), topicID: topic.id)
+                NavigationLink(value: route) {
                     TopicRow(topic: topic)
                 }
+                .selectedRow(route)
             }
         }
         .listStyle(.plain)
+        .padScrollEdge()
         .overlay {
             if model.topics.isEmpty && model.error == nil {
                 if model.loaded {
