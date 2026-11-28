@@ -4,7 +4,7 @@ This is the one design the implementation follows. It fixes the product, the scr
 
 ## 1. Product
 
-TG Archive is a native SwiftUI, iPhone-only, read-only reader for one self-hosted Telegram-Archive server at a time. You enter your server's address, sign in with a viewer account or a share link (or nothing, when the server runs in anonymous mode), and read your archived chats: the chat list with previews, forum topics, message threads with photos, videos, documents, voice notes and their transcripts, locations, contacts, polls, replies, forwards, reactions, and the marks the archive keeps for messages edited or deleted in Telegram. You can search every message and open the chat at the hit. The app talks only to the server's [documented JSON API](https://github.com/GeiserX/Telegram-Archive/blob/main/docs/reference/api.md). It never talks to Telegram, never writes anything, and sends nothing to us.
+TG Archive is a native SwiftUI, read-only reader for iPhone and iPad, for one self-hosted Telegram-Archive server at a time. You enter your server's address, sign in with a viewer account or a share link (or nothing, when the server runs in anonymous mode), and read your archived chats: the chat list with previews, forum topics, message threads with photos, videos, documents, voice notes and their transcripts, locations, contacts, polls, replies, forwards, reactions, and the marks the archive keeps for messages edited or deleted in Telegram. You can search every message and open the chat at the hit. The app talks only to the server's [documented JSON API](https://github.com/GeiserX/Telegram-Archive/blob/main/docs/reference/api.md). It never talks to Telegram, never writes anything, and sends nothing to us.
 
 Four server facts shape everything below.
 
@@ -53,7 +53,7 @@ Stage 4 note: `PasteButton`'s title is fixed by the system ("Paste"), so its row
 ### 3.1 Targets and settings
 
 - XcodeGen `project.yml` is the single source of truth; the `.xcodeproj` is generated and never committed.
-- App target `TGArchive`: iOS 18.0, `SWIFT_VERSION "6.0"` (language mode 6, strict concurrency), `TARGETED_DEVICE_FAMILY "1"` set on every target, portrait plus landscape, `DEVELOPMENT_TEAM 624WUVM8B4`, Release signs manually with the profile "TG Archive App Store". Bundle id `io.github.geiserx.tgarchive`; tests `io.github.geiserx.tgarchive.tests` and `.uitests`.
+- App target `TGArchive`: iOS 18.0, `SWIFT_VERSION "6.0"` (language mode 6, strict concurrency), `TARGETED_DEVICE_FAMILY "1,2"` (iPhone and iPad) set on every target, because XcodeGen's target default overrides the project value; portrait plus landscape on iPhone, all four orientations on iPad (`UISupportedInterfaceOrientations~ipad`, without which App Store upload fails with error 90474), never `UIRequiresFullScreen`, `DEVELOPMENT_TEAM 624WUVM8B4`, Release signs manually with the profile "TG Archive App Store". Bundle id `io.github.geiserx.tgarchive`; tests `io.github.geiserx.tgarchive.tests` and `.uitests`.
 - Test targets `TGArchiveTests` (Swift Testing, fixtures as resources) and `TGArchiveUITests` (XCTest, run against the demo server).
 - Frameworks: SwiftUI, Observation, Foundation, Security, ImageIO, AVKit, QuickLook, MapKit. **No third-party packages.** WebP thumbnails and static stickers decode through ImageIO. The only package worth a debate was Lottie for animated `.tgs` stickers, and those are cut from v1.
 - Info.plist: `CFBundleDisplayName` "TG Archive"; `ITSAppUsesNonExemptEncryption` false; `NSAppTransportSecurity { NSAllowsLocalNetworking: true }` and nothing else, never `NSAllowsArbitraryLoads`; `NSLocalNetworkUsageDescription` (localized) "TG Archive connects to your archive server when you enter an address on your local network."; single scene; no background modes, URL schemes or associated domains.
@@ -168,6 +168,19 @@ Three places. The Keychain holds the session. `SessionStore` on the main actor h
 
 Swift 6 strict. Views own `@MainActor @Observable` models; `APIClient` is an immutable `Sendable` class; `MediaLoader` is an actor; everything crossing an actor boundary is a `Sendable` value. Every load runs inside `.task` or `.task(id:)`, so leaving a screen cancels it. No detached tasks, no Combine, no `@unchecked Sendable`. One `ErrorBanner` view modifier per screen shows `APIError`'s localized message with Retry; only `.unauthorized` escalates to `SessionStore`.
 
+### 3.8 iPad layout
+
+Stage 11 note: App Review rejected 0.2.1 (build 4) on 2026-11-28 under Guideline 4 (Design) after running the iPhone-only build on an iPad, where iPadOS shows it in a phone-sized window. The app is universal since then, with its own iPad layout.
+
+- **One rule decides the layout:** `DeviceLayout.isPad` (`Shared/DeviceLayout.swift`), the device idiom, read once. It is never the size class: a large iPhone in landscape has a regular width and keeps the iPhone layout, and the value never changes while the app runs, so a rotation or a window resize never swaps one view tree for another. Every iPad change sits behind it; the iPhone runs the same views as before.
+- **Chats and Search tabs:** on iPad each holds a `ChatSplitView`, a `NavigationSplitView` (style `.balanced`, both columns shown at start) with the list in the sidebar and the open chat beside it. The sidebar keeps its own `NavigationStack`, so Archived and a forum's topics push inside it. The rows still push `Route` values; `ChatNavigation` turns a push that ends in `.chat` into the detail column and keeps the rest of the path in the sidebar, so going back in the sidebar keeps the open chat. The detail is `ChatView(...).id(route)`: `ChatView` makes its model once, in `init`, so a new chat needs a new view. With no chat open the detail says "Choose a Chat" (`chats.detail.empty`) or "Open a Result" (`search.detail.empty`). The open row is tinted and carries the selected trait. In a narrow window (a resized window, Slide Over) the split view folds into one stack with a Back button and keeps what is open.
+- **A chat that goes away:** `ChatView`'s 404 alert calls the `closeChat` environment action when the split view set it, and `dismiss()` otherwise; in a detail column `dismiss()` does nothing.
+- **Readable widths:** forms (connect, sign in, Settings, About) keep to 640 pt with `contentMargins` on iPad, so their backgrounds still reach the edges; a thread keeps its bubbles to a centred 760 pt column. Lists and threads under the floating tab bar get a hard top scroll edge (iOS 26), so rows never show through behind the tabs and the title.
+- **Banners:** the demo banner and the launch check's offline banner sit above the tab view, never in a safe-area inset over it: the tabs' navigation bars do not move below such an inset, so the demo banner covered the Back button and took its taps (on iPhone too). On iPad both start 68 pt in, after the window controls an iPadOS window draws in its top-leading corner. The connect screen shows an empty navigation bar on iPad for the same reason.
+- **Window size changes:** when a thread's width changes and settles, the thread gets a new scroll view and places the message it kept (the search hit while it is on screen, otherwise the middle visible message) again until it is on screen. The old scroll view kept the lazy stack's stale estimate of the rows it had not drawn: a thread opened at a search hit could rest on an empty stretch past its last row after a rotation. Rebuilding only the lazy stack and placing a message in it made SwiftUI loop on the main thread, so the whole scroll view is rebuilt.
+- Wording that named the device now says "this device".
+- **Tested on simulators only, iOS 26.5:** iPad Air 11-inch (M4), the reviewer's screen size, and iPad Pro 13-inch (M5). No iPadOS 27 runtime was available, so iPadOS 27 is untested.
+
 ## 4. Session handling
 
 The rule: one install holds at most one server session, the app never creates one the user did not ask for, and every exit path runs the same local wipe.
@@ -198,6 +211,8 @@ CI starts the demo on the `macos-latest` runner (`brew install uv`), runs the un
 
 Stage 9 note: CI also installs ffmpeg, because the live playback test reads a voice note and a video that exist only when ffmpeg made them. It runs on the newest iPhone Pro Max simulator with the status bar pinned, so the screenshot test writes 6.9-inch (1320 x 2868) PNGs, which CI checks and uploads as the `store-screenshots` artifact.
 
+Stage 11 note: CI then runs the UI tests again on an 11-inch iPad Air, with the iPad layout tests (`SplitLayoutTests`, left out of the iPhone pass) and without the screenshots, from the same build (`test-without-building`), and gates that pass on `MIN_TESTS_IPAD`. A 13-inch iPad Pro takes the iPad store screenshots (2064 x 2752), which CI checks and uploads as `store-screenshots-ipad`. The floors are job variables, `MIN_TESTS_IPHONE` and `MIN_TESTS_IPAD`, which `scripts/mini-test.sh` reads by name; `MINI_DEVICE=iphone|ipad-11|ipad-13` picks the pass, and `scripts/pick-simulator.sh` takes the same kinds. The three passes sign in about ten times, under the demo's limit of 15 per 5 minutes.
+
 ## 6. App Review plan
 
 Demo mode note: since 2026-10-17 the reviewer uses "Try the Demo" on the connect screen, so there is no public demo server, no reviewer login and "Sign-in required" is unticked; the notes are `docs/app-store/review-notes-template.md`. The paragraph below is the earlier plan.
@@ -223,6 +238,8 @@ Stage 10 note: the subtitle named the server project instead, "Read your Telegra
 
 **Screenshots (2.3.3)**: captured by a UI test from the synthetic archive only: chat list, a thread with a photo and a poll, a location card, search results, the media viewer. Never a real archive.
 
+Stage 11 note: a universal app needs 13-inch iPad screenshots too. The iPad set shows the list beside what it opened: Weekend Hikers, a photo, Juniper's location cards, search results with a hit open, and Maker Space's topics with one open.
+
 Stage 9 note: in the demo the poll and its nearest photo do not fit on one screen (two stickers sit between them), so the thread shot shows the poll with a voice note and its transcript, and the photo gets its own shot in the media viewer.
 
 **Age rating**: the questionnaire answered as none for every listed content category, no unrestricted web access, no user-to-user communication in the app; the result is 4+.
@@ -246,6 +263,7 @@ Stage 9 note: in the demo the poll and its nearest photo do not fit on one scree
 - Proxy-identity servers (`AUTH_PROXY_HEADER`): they need an embedded web login; detected and explained.
 - Several servers or accounts at once, the account switcher.
 - iPad layouts, widgets, Shortcuts, Spotlight (it would copy private text into the system index), an offline mirror.
+- Stage 11 note: iPad layouts are in after all (section 3.8), because App Review tests an iPhone app on iPad.
 - Universal links or a URL scheme for share links: the link's domain is the user's own, so universal links cannot work; `PasteButton` covers it. No QR scanner: the server shows no QR anywhere.
 - A built-in "Try the demo" button: it would put a hostname in the public repo and the binary.
 - Demo mode note (2026-10-17): "Try the Demo" is in after all, without a hostname. The demo server's invented archive is bundled in the app (`scripts/build-demo-archive.sh` builds `TGArchive/Resources/DemoArchive/` from the fixtures) and `DemoURLProtocol` answers an `APIClient` for the never-resolving `demo.tgarchive.invalid`, so no archive server is involved. Photos are bundled; videos and voice notes are not, and show as unavailable (AVFoundation asks the unresolvable host and fails). Location cards still load Apple Maps tiles, as outside the demo. App Review uses it instead of a public demo server.
@@ -279,3 +297,5 @@ Stages in the same group run in parallel and never touch the same file. A later 
 
 - **Stage 9, UI tests and screenshots.** Owns `TGArchiveUITests/**` (except `LaunchTests.swift`, which it may edit), `.github/workflows/ci.yml` (edits to start the demo). Against the live demo: sign in as the viewer, open every chat and scroll to the top, open a photo, search and open a hit, sign in with the share link and see the downloads-off tiles, sign out; a deliberately wrong password proves the 401 path can fail the test. A screenshot test writes the store screenshots.
 - **Stage 10, release path and store material.** Owns `.github/workflows/release.yml`, `TGArchive/Resources/Assets.xcassets/AppIcon.appiconset/**` (the final icon), `docs/app-store/description.en.md`, `docs/app-store/description.es.md`, `docs/app-store/review-notes-template.md` (placeholders only), `README.md`.
+
+**Stage 11, iPad** (after D). Owns `TGArchive/Shared/DeviceLayout.swift`, `TGArchive/Features/Chats/ChatNavigation.swift`, `TGArchive/Features/Chats/ChatSplitView.swift`, `TGArchiveTests/ChatNavigationTests.swift`, `TGArchiveTests/ReadableWidthTests.swift`, `TGArchiveUITests/SplitLayoutTests.swift`; edits `project.yml`, `MainTabView.swift`, `ChatListView.swift`, `SearchView.swift`, `TopicListView.swift`, `ChatView.swift`, the four forms, `SessionStore.swift` (the offline banner's close), the `Localizable.strings` files, `DemoTestCase.swift` and the UI tests that use its helpers, `StoreScreenshotTests.swift`, `.github/workflows/ci.yml`, `scripts/pick-simulator.sh`, `scripts/mini-test.sh` and the store texts. Section 3.8 is its design.
