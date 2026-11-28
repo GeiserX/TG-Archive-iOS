@@ -13,13 +13,18 @@ final class ShareLinkTests: DemoTestCase {
         XCTAssertTrue(rows.firstMatch.label.contains("Weekend Hikers"), rows.firstMatch.label)
 
         openChat(titled: "Weekend Hikers")
-        let tile = elements(containing: "Downloads are off for this login").firstMatch
-        XCTAssertTrue(scrollThread(downUntil: tile), "no downloads-off tile in Weekend Hikers")
+        // Any tile on screen: the first one in the thread can sit above the screen, and an iPad's taller thread
+        // holds more of them.
+        let tiles = elements(containing: "Downloads are off for this login")
+        for _ in 0..<20 where firstHittable(tiles) == nil {
+            app.scrollViews.firstMatch.swipeDown()
+        }
+        XCTAssertNotNil(firstHittable(tiles), "no downloads-off tile in Weekend Hikers")
         // The thread holds photos, and none of them is offered: no thumbnail is ever asked for.
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == 'Photo'")).firstMatch.exists)
         goBack()
 
-        tabBar.buttons["Settings"].tap()
+        tab(2).tap()
         XCTAssertTrue(element("settings.noDownload").waitForExistence(timeout: 10))
         XCTAssertTrue(element("settings.signedInAs").label.contains("Hike photos"),
                       element("settings.signedInAs").label)

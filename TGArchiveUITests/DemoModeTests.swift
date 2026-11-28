@@ -4,22 +4,7 @@ import XCTest
 /// with or without the demo server.
 final class DemoModeTests: DemoTestCase {
     func testDemoOpensReadsSearchesAndExits() throws {
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        self.app = app
-        app.launch()
-        app.signOutIfSignedIn()
-        if element("signin.changeServer").waitForExistence(timeout: 2) {
-            element("signin.changeServer").tap()
-        }
-
-        let demo = app.buttons["connect.demo"]
-        XCTAssertTrue(demo.waitForExistence(timeout: 10), "no Try the Demo button")
-        for _ in 0..<4 where !demo.isHittable {
-            app.collectionViews.firstMatch.swipeUp()
-        }
-        demo.tap()
-        XCTAssertTrue(element("demo.banner").waitForExistence(timeout: 10), "the demo is not labelled")
+        startDemo()
 
         // A thread, and one of its bundled photos in the viewer.
         openChat(titled: "Weekend Hikers")
@@ -34,7 +19,7 @@ final class DemoModeTests: DemoTestCase {
         goBack()
 
         // Search across the demo, and open a hit in its chat.
-        tabBar.buttons["Search"].tap()
+        tab(1).tap()
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
