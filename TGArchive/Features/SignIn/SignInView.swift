@@ -9,6 +9,8 @@ struct SignInView: View {
     @Environment(SessionStore.self) private var store
     @State private var model: SignInModel
     @FocusState private var focus: Field?
+    @State private var formHeight: CGFloat = .infinity
+    @ScaledMetric(relativeTo: .body) private var fullFormHeight: CGFloat = 480
 
     private enum Field: Hashable { case username, password, token }
 
@@ -54,23 +56,28 @@ struct SignInView: View {
 
                 credentials
 
-                Section {
-                    Button(action: submit) {
-                        HStack {
-                            Text("signin.submit")
-                            Spacer()
-                            if store.isSigningIn {
-                                ProgressView()
-                            }
-                        }
+                if !pinsSubmit {
+                    Section {
+                        submitButton
+                    } footer: {
+                        Text("signin.footer.oneSession")
                     }
-                    .disabled(!model.canSubmit || store.isSigningIn)
-                    .accessibilityIdentifier("signin.submit")
-                } footer: {
-                    Text("signin.footer.oneSession")
                 }
             }
             .readableContentWidth()
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if pinsSubmit {
+                    submitButton
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: ReadableWidth.form)
+                        .frame(maxWidth: .infinity)
+                        .background(.regularMaterial)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { formHeight = $0 }
             .navigationTitle(Text("signin.title"))
             .navigationBarTitleDisplayMode(.inline)
             .errorBanner(model.error?.message)
@@ -82,6 +89,24 @@ struct SignInView: View {
                 }
             }
         }
+    }
+
+    private var pinsSubmit: Bool {
+        DeviceLayout.isPad && focus != nil && formHeight < fullFormHeight
+    }
+
+    private var submitButton: some View {
+        Button(action: submit) {
+            HStack {
+                Text("signin.submit")
+                Spacer()
+                if store.isSigningIn {
+                    ProgressView()
+                }
+            }
+        }
+        .disabled(!model.canSubmit || store.isSigningIn)
+        .accessibilityIdentifier("signin.submit")
     }
 
     @ViewBuilder private var credentials: some View {
