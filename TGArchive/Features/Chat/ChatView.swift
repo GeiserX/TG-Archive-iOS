@@ -285,10 +285,15 @@ final class ThreadLayout {
     private(set) var laidOutSize: CGSize?
     private(set) var scrollViewID = 0
     private(set) var keptID: Int?
+    @ObservationIgnored private var needsPlacement = false
 
     func measure(_ newSize: CGSize, keeping target: @autoclosure () -> Int?) {
         if laidOutSize == nil { laidOutSize = newSize }
-        if size != .zero, newSize.differs(from: size), keptID == nil { keptID = target() }
+        if newSize == laidOutSize && !needsPlacement {
+            keptID = nil
+        } else if size != .zero, newSize.differs(from: size), keptID == nil {
+            keptID = target()
+        }
         size = newSize
     }
 
@@ -296,16 +301,20 @@ final class ThreadLayout {
         guard let laidOutSize, !Task.isCancelled else { return }
         if size.differs(from: laidOutSize) {
             try? await Task.sleep(for: .milliseconds(250))
-            if Task.isCancelled { return }
+            guard !Task.isCancelled, size.differs(from: laidOutSize) else { return }
             // Initial placement may have finished while this size was settling.
             if keptID == nil { keptID = target() }
             self.laidOutSize = size
             scrollViewID += 1
+            needsPlacement = keptID != nil
         }
         // A fractional resize can cancel placement without requiring another scroll view.
         guard let keptID else { return }
         await place(keptID)
-        if !Task.isCancelled { self.keptID = nil }
+        if !Task.isCancelled {
+            self.keptID = nil
+            needsPlacement = false
+        }
     }
 }
 
