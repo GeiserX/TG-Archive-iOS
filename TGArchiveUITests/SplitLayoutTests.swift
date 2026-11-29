@@ -85,28 +85,27 @@ final class SplitLayoutTests: DemoTestCase {
 
     /// A search hit opens beside the results, at its message, and stays there when the window changes width.
     func testSearchHitOpensBesideTheResults() throws {
-        startDemo()
-        tab(1).tap()
-        XCTAssertTrue(element("search.detail.empty").waitForExistence(timeout: 10), "no empty detail beside search")
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap()
-        field.typeText("trailhead\n")
-        let hit = elements(prefixed: "search.row.").firstMatch
-        XCTAssertTrue(hit.waitForExistence(timeout: 10), "the demo search found nothing")
-        // search.row.<chat ref>.<message id>; a ref never holds a dot.
-        let messageID = try XCTUnwrap(hit.identifier.split(separator: ".").last)
-        hit.tap()
-
-        let anchor = element("message.\(messageID)")
-        XCTAssertTrue(anchor.waitForExistence(timeout: 10), "the hit did not open")
-        XCTAssertTrue(becomesCentred(anchor), "message \(messageID) is not in the middle of the thread: \(placement(of: anchor))")
+        let (hit, anchor) = try openSearchHit()
+        XCTAssertTrue(becomesCentred(anchor),
+                      "\(anchor.identifier) is not in the middle of the thread: \(placement(of: anchor))")
         XCTAssertTrue(hit.isHittable, "the results left the screen when the hit opened")
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             rotate(to: orientation)
             XCTAssertTrue(becomesCentred(anchor),
-                          "message \(messageID) is not in the middle after turning the iPad: \(placement(of: anchor))")
+                          "\(anchor.identifier) is not in the middle after turning the iPad: \(placement(of: anchor))")
         }
+    }
+
+    /// Turning the iPad again and again with a thread open never freezes the app. A lazy stack that rewrapped its
+    /// rows inside the rotation's layout pass once looped there for good, on a slow simulator.
+    func testTurningAThreadAgainAndAgainKeepsTheAppResponsive() throws {
+        let (_, anchor) = try openSearchHit()
+        for turn in 0..<8 {
+            rotate(to: turn.isMultiple(of: 2) ? .landscapeLeft : .portrait)
+            XCTAssertTrue(app.navigationBars["Weekend Hikers"].exists, "the thread is gone after turn \(turn + 1)")
+        }
+        XCTAssertTrue(becomesCentred(anchor),
+                      "\(anchor.identifier) is not in the middle after 8 turns: \(placement(of: anchor))")
     }
 
     /// Forms keep a readable width on a wide screen instead of running edge to edge.
@@ -136,6 +135,26 @@ final class SplitLayoutTests: DemoTestCase {
             rotate(to: orientation)
             XCTAssertLessThanOrEqual(clearCache.frame.width, 680, "a Settings row runs \(clearCache.frame.width) pt wide")
         }
+    }
+
+    /// Searches the demo for "trailhead" and opens the first hit beside the results. Returns the hit's row and its
+    /// message in the thread.
+    private func openSearchHit() throws -> (hit: XCUIElement, message: XCUIElement) {
+        startDemo()
+        tab(1).tap()
+        XCTAssertTrue(element("search.detail.empty").waitForExistence(timeout: 10), "no empty detail beside search")
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("trailhead\n")
+        let hit = elements(prefixed: "search.row.").firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 10), "the demo search found nothing")
+        // search.row.<chat ref>.<message id>; a ref never holds a dot.
+        let messageID = try XCTUnwrap(hit.identifier.split(separator: ".").last)
+        hit.tap()
+        let message = element("message.\(messageID)")
+        XCTAssertTrue(message.waitForExistence(timeout: 10), "the hit did not open")
+        return (hit, message)
     }
 
     private func chatRow(_ title: String) -> XCUIElement {
