@@ -18,6 +18,8 @@ struct ChatSplitView<Sidebar: View>: View {
                 sidebar()
                     .chatRoutes(session: session)
             }
+            // The default sidebar of an iPad mini in portrait cut chat names after about ten letters.
+            .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
         } detail: {
             NavigationStack {
                 detail

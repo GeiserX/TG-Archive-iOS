@@ -46,7 +46,7 @@ private struct SelectedRow: ViewModifier {
 
     func body(content: Content) -> some View {
         if DeviceLayout.isPad {
-            let selected = route == selectedChat
+            let selected = route.isSameScreen(as: selectedChat)
             content
                 .listRowBackground(Color.accentColor.opacity(selected ? 0.18 : 0))
                 .accessibilityAddTraits(selected ? .isSelected : [])

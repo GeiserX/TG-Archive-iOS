@@ -47,13 +47,15 @@ struct MainTabView: View {
                 Task { @MainActor in await store.signOut() }
             } label: {
                 Text("demo.exit").bold()
+                    // A 44 pt target, the smallest the Human Interface Guidelines allow; the banner is that tall.
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityIdentifier("demo.exit")
         }
         .font(.footnote)
         .padding(.horizontal, 16)
         .padding(.leading, Self.windowControlsInset)
-        .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .background(.tint.opacity(0.15))
     }
