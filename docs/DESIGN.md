@@ -186,6 +186,8 @@ Stage 11 note: App Review rejected 0.2.1 (build 4) on 2026-11-28 under Guideline
 
 The outer thread frame accepts the pane's proposed width and height while the inner scroll view holds its last size. This lets an iPhone or iPad return to portrait without keeping the landscape width. If a fractional resize interrupts message placement, the next size task finishes placement even when the scroll view can keep its size. The task clears the saved message after placement finishes.
 
+When the search keyboard changes the pane as a thread opens, each replacement scroll view restarts initial placement until one finishes. If initial placement finishes while a size change is still settling, the resize keeps that message.
+
 Chat titles can wrap to two lines in the iPad sidebar. When a focused sign-in field leaves too little vertical space, the form pins Sign In above the keyboard.
 
 The iPad layout has simulator coverage on iOS 26.5 and 27.2. The 27.2 rotation tests run on iPad Air 11-inch (M4), iPad mini (A20 Pro), and iPhone 18 Pro Max. The store screenshots run on iPad Pro 13-inch (M5).

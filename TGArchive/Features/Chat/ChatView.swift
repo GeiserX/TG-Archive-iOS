@@ -44,6 +44,7 @@ struct ChatView: View {
     }
 
     var body: some View {
+        let initialPlacementID = model.loaded ? layout.scrollViewID : nil
         ScrollViewReader { proxy in
             thread
                 // Bottom only for the first offset. A bottom anchor for size changes makes the lazy stack loop
@@ -71,7 +72,7 @@ struct ChatView: View {
             layout.measure(newSize, keeping: resizeTarget)
         }
         .task(id: layout.size) {
-            await layout.settle(place: place)
+            await layout.settle(keeping: resizeTarget, place: place)
         }
         .overlay { emptyState }
         .overlay(alignment: .bottomTrailing) { jumpButton }
@@ -95,19 +96,23 @@ struct ChatView: View {
         .task {
             model.sessionEnded = { [weak store] client in await store?.sessionEnded(client) }
             if !model.loaded { await model.open() }
-            // A task cancelled before the first page was placed (the user left the chat) places it on return.
-            guard !settled, !Task.isCancelled else { return }
+        }
+        .task(id: initialPlacementID) {
+            // If the keyboard changes the pane size as the detail opens, the replacement scroll view
+            // needs its own initial placement. The task also restarts when a thread reappears.
+            guard !settled, let initialPlacementID, !Task.isCancelled else { return }
             // The first offset is set while the list is still empty, so place the first page explicitly.
             if let anchor = model.anchor, model.window.messages.contains(where: { $0.id == anchor }) {
                 // The first page ends at the hit. With nothing under it the hit could only rest at the bottom
                 // edge, under the Jump to Latest button, so the page after it comes first.
-                if model.window.messages.last?.id == anchor { await model.loadNewer() }
+                if model.window.messages.last?.id == anchor { await loadNewer() }
+                if Task.isCancelled { return }
                 await place(anchor)
             } else {
                 await pinNewest()
             }
-            if Task.isCancelled { return }
-            settled = model.loaded
+            guard !Task.isCancelled, layout.scrollViewID == initialPlacementID else { return }
+            settled = true
         }
         .onChange(of: model.isUnavailable) { _, gone in
             if gone { availability?.chatWentAway() }
@@ -287,11 +292,13 @@ final class ThreadLayout {
         size = newSize
     }
 
-    func settle(place: (Int) async -> Void) async {
+    func settle(keeping target: @autoclosure () -> Int? = nil, place: (Int) async -> Void) async {
         guard let laidOutSize, !Task.isCancelled else { return }
         if size.differs(from: laidOutSize) {
             try? await Task.sleep(for: .milliseconds(250))
             if Task.isCancelled { return }
+            // Initial placement may have finished while this size was settling.
+            if keptID == nil { keptID = target() }
             self.laidOutSize = size
             scrollViewID += 1
         }
