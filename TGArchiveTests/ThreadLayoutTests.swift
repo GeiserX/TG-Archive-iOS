@@ -4,6 +4,18 @@ import Testing
 
 @MainActor
 struct ThreadLayoutTests {
+    @Test func resizeKeepsTheMessageWhenInitialPlacementFinishesDuringTheResize() async {
+        let layout = ThreadLayout()
+        layout.measure(CGSize(width: 480, height: 760), keeping: nil)
+        layout.measure(CGSize(width: 480, height: 600), keeping: nil)
+
+        var placed: [Int] = []
+        await layout.settle(keeping: 42) { placed.append($0) }
+
+        #expect(placed == [42])
+        #expect(layout.keptID == nil)
+    }
+
     @Test func fractionalResizeFinishesInterruptedPlacement() async {
         let layout = ThreadLayout()
         layout.measure(CGSize(width: 480, height: 760), keeping: nil)
