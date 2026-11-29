@@ -33,12 +33,54 @@ final class SplitLayoutTests: DemoTestCase {
         openChat(titled: "Juniper")
         XCTAssertTrue(app.navigationBars["Juniper Vale"].exists, "the chat has no title")
 
+        XCTAssertTrue(chatRow("Juniper").isSelected, "the open chat's row is not marked as selected")
+        XCTAssertFalse(chatRow("Weekend Hikers").isSelected, "a chat that is not open is marked as selected")
+
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             rotate(to: orientation)
             XCTAssertTrue(app.navigationBars["Juniper Vale"].exists, "another chat shows after turning the iPad")
             XCTAssertNotNil(firstHittable(elements(prefixed: "message.")), "the thread is blank after turning the iPad")
             XCTAssertTrue(chatRow("Weekend Hikers").isHittable, "the list left the screen after turning the iPad")
+            XCTAssertTrue(chatRow("Juniper").isSelected, "the open chat's row lost its selection after turning the iPad")
         }
+    }
+
+    /// A second chat replaces the first in the detail column, messages and all.
+    func testOpeningAnotherChatReplacesTheDetail() throws {
+        startDemo()
+        openChat(titled: "Juniper")
+        let juniper = Set(identifiers(prefixed: "message."))
+        XCTAssertFalse(juniper.isEmpty)
+
+        openChat(titled: "Weekend Hikers")
+        XCTAssertTrue(app.navigationBars["Weekend Hikers"].waitForExistence(timeout: 10), "the detail kept its title")
+        // The demo's chats have message ids of their own, so a message of both would be the old chat's.
+        let deadline = Date().addingTimeInterval(10)
+        var shown = Set(identifiers(prefixed: "message."))
+        while (shown.isEmpty || !shown.isDisjoint(with: juniper)) && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            shown = Set(identifiers(prefixed: "message."))
+        }
+        XCTAssertFalse(shown.isEmpty, "Weekend Hikers shows no message")
+        XCTAssertTrue(shown.isDisjoint(with: juniper), "the detail still shows Juniper's messages")
+        XCTAssertTrue(chatRow("Weekend Hikers").isSelected, "the new chat's row is not marked as selected")
+        XCTAssertFalse(chatRow("Juniper").isSelected, "the old chat's row is still marked as selected")
+    }
+
+    /// A photo stays open in the viewer while the iPad turns. The thread swaps its scroll view when its width
+    /// changes, so the viewer must not belong to a row.
+    func testPhotoViewerStaysOpenWhenTheIPadTurns() throws {
+        startDemo()
+        openChat(titled: "Weekend Hikers")
+        try photoClearOfTheTabs().tap()
+        let viewer = element("media.viewer.photo")
+        XCTAssertTrue(viewer.waitForExistence(timeout: 10), "the photo did not open")
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portraitUpsideDown, .landscapeRight, .portrait] {
+            rotate(to: orientation)
+            XCTAssertTrue(viewer.exists, "the photo viewer closed when the iPad turned to \(orientation.rawValue)")
+        }
+        element("media.viewer.done").tap()
+        XCTAssertTrue(chatRow("Weekend Hikers").waitForExistence(timeout: 10))
     }
 
     /// A search hit opens beside the results, at its message, and stays there when the window changes width.
@@ -58,11 +100,12 @@ final class SplitLayoutTests: DemoTestCase {
 
         let anchor = element("message.\(messageID)")
         XCTAssertTrue(anchor.waitForExistence(timeout: 10), "the hit did not open")
-        XCTAssertTrue(anchor.isHittable, "message \(messageID) is not on screen")
+        XCTAssertTrue(becomesCentred(anchor), "message \(messageID) is not in the middle of the thread: \(placement(of: anchor))")
         XCTAssertTrue(hit.isHittable, "the results left the screen when the hit opened")
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             rotate(to: orientation)
-            XCTAssertTrue(becomesHittable(anchor), "message \(messageID) left the screen after turning the iPad")
+            XCTAssertTrue(becomesCentred(anchor),
+                          "message \(messageID) is not in the middle after turning the iPad: \(placement(of: anchor))")
         }
     }
 
@@ -99,15 +142,30 @@ final class SplitLayoutTests: DemoTestCase {
         elements(prefixed: "chat.row.").matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     }
 
-    /// Turns the iPad and lets the layout settle.
-    /// The thread places its message again once the rows rewrap, so give it a moment to come back.
-    private func becomesHittable(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
-        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
-        return XCTWaiter().wait(for: [hittable], timeout: timeout) == .completed
+    /// The thread places its message again once the rows rewrap, so give it a moment. Centred means fully on
+    /// screen with its middle in the middle half of the thread, clear of the edges and the Jump to Latest button.
+    private func becomesCentred(_ message: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if isCentred(message) { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        } while Date() < deadline
+        return isCentred(message)
     }
 
-    private func rotate(to orientation: UIDeviceOrientation) {
-        XCUIDevice.shared.orientation = orientation
-        RunLoop.current.run(until: Date().addingTimeInterval(2.5))
+    private func isCentred(_ message: XCUIElement) -> Bool {
+        guard message.exists, message.isHittable else { return false }
+        let thread = threadFrame(of: message)
+        let frame = message.frame
+        return frame.minY >= thread.minY && frame.maxY <= thread.maxY
+            && frame.midY >= thread.minY + thread.height / 4 && frame.midY <= thread.maxY - thread.height / 4
+    }
+
+    private func threadFrame(of message: XCUIElement) -> CGRect {
+        app.scrollViews.containing(.any, identifier: message.identifier).firstMatch.frame
+    }
+
+    private func placement(of message: XCUIElement) -> String {
+        message.exists ? "message \(message.frame), thread \(threadFrame(of: message))" : "message gone"
     }
 }

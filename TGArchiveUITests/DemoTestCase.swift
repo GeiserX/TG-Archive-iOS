@@ -224,10 +224,41 @@ class DemoTestCase: XCTestCase {
                       "\(title) shows no message", file: file, line: line)
     }
 
-    /// Leaves an open chat for the list. On an iPad the chat sits beside the list, so there is nothing to leave.
-    func goBack() {
+    /// Leaves an open chat for the list, and fails unless the list comes back. On an iPad the chat sits beside the
+    /// list, so there is nothing to leave.
+    func goBack(file: StaticString = #filePath, line: UInt = #line) {
         guard !isPad else { return }
         app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
+        // A banner over the navigation bar once took the Back tap and the chat stayed open.
+        let rows = elements(prefixed: "chat.row.")
+        let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: rows.firstMatch)
+        XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 10), .completed, "Back did not return to the chat list",
+                       file: file, line: line)
+    }
+
+    /// Turns the device and lets the layout settle.
+    func rotate(to orientation: UIDeviceOrientation) {
+        XCUIDevice.shared.orientation = orientation
+        RunLoop.current.run(until: Date().addingTimeInterval(2.5))
+    }
+
+    /// A photo in the open thread that is fully on screen and clear of the tabs, scrolling towards older messages
+    /// until one is. A photo half under the floating tabs still counts as hittable, and a tap on it lands on a tab.
+    func photoClearOfTheTabs(file: StaticString = #filePath, line: UInt = #line) throws -> XCUIElement {
+        let photos = app.buttons.matching(NSPredicate(format: "label == 'Photo'"))
+        func clear() -> XCUIElement? {
+            let window = app.windows.firstMatch.frame
+            let tabBar = app.tabBars.firstMatch
+            let tabs = tabBar.exists ? [tabBar.frame] : (0..<3).map { tab($0) }.filter(\.exists).map(\.frame)
+            return photos.allElementsBoundByIndex.first { photo in
+                photo.exists && photo.isHittable && window.contains(photo.frame)
+                    && !tabs.contains { $0.intersects(photo.frame) }
+            }
+        }
+        for _ in 0..<8 where clear() == nil {
+            app.scrollViews.firstMatch.swipeDown()
+        }
+        return try XCTUnwrap(clear(), "no photo on screen clear of the tabs", file: file, line: line)
     }
 
     /// The first element of `query` that is on screen.
@@ -272,6 +303,14 @@ extension XCUIApplication {
         guard confirm.waitForExistence(timeout: 10) else {
             XCTFail("no sign-out confirmation", file: file, line: line)
             return false
+        }
+        // An iPad asks in a popover that points at the Sign Out row, never in one over the tabs.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertFalse(confirm.frame.intersects(settingsTab.frame), "the sign-out question covers the tabs",
+                           file: file, line: line)
+            XCTAssertLessThan(abs(confirm.frame.midY - signOut.frame.midY), 300,
+                              "the sign-out question at \(confirm.frame) is far from its row at \(signOut.frame)",
+                              file: file, line: line)
         }
         confirm.tap()
         XCTAssertTrue(descendants(matching: .any)["signin.submit"].firstMatch.waitForExistence(timeout: 20),
