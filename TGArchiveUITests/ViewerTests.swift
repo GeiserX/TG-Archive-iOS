@@ -32,7 +32,7 @@ final class ViewerTests: DemoTestCase {
         openChat(titled: "Weekend Hikers")
         let photos = app.buttons.matching(NSPredicate(format: "label == 'Photo'"))
         XCTAssertTrue(scrollThread(downUntil: photos.firstMatch), "no photo near the end of Weekend Hikers")
-        try XCTUnwrap(firstHittable(photos), "no photo on screen").tap()
+        try photoClearOfTheTabs().tap()
         XCTAssertTrue(element("media.viewer.photo").waitForExistence(timeout: 20), "the photo did not open")
         element("media.viewer.done").tap()
         XCTAssertFalse(element("media.viewer.done").waitForExistence(timeout: 2))

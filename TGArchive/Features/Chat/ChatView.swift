@@ -14,21 +14,27 @@ struct ChatView: View {
     @State private var model: ChatThreadModel
     /// The thread shows where it should: at the bottom, or at the anchor. Newer pages wait for it.
     @State private var settled = false
-    /// The messages last seen on screen, so a change of width can bring them back.
+    /// The messages last seen on screen, so a change of size can bring them back.
     @State private var visibleIDs: [Int] = []
     /// The messages on screen right now, empty while the lazy stack draws none.
     @State private var onScreen: [Int] = []
-    /// The thread's width. A resized iPad window rewraps every row, and the old offset can point past them.
-    @State private var width: CGFloat = 0
-    /// The message to bring back once a change of width settles.
+    /// The room the thread has. A turned or resized window rewraps every row, and the old offset can point past
+    /// them.
+    @State private var size: CGSize = .zero
+    /// The message to bring back once a change of size settles.
     @State private var keptID: Int?
-    /// The width the scroll view last started from.
-    @State private var layoutWidth: CGFloat = 0
-    /// The messages at least nine tenths on screen, so a placed message is known to be in view, not half under
-    /// an edge.
-    @State private var fullyOnScreen: [Int] = []
+    /// The user has scrolled the thread. Until then a thread opened at a search hit keeps the hit through
+    /// rotations, even when the rows seen mid-turn leave it out.
+    @State private var userScrolled = false
+    /// The size the scroll view was laid out at, nil before the first layout. While the window turns or resizes
+    /// the scroll view keeps it, and once the change settles a new scroll view takes the new size. A lazy stack
+    /// resized inside a rotation's layout pass could loop there for good, its prefetching starting pass after
+    /// pass, and the app froze.
+    @State private var threadSize: CGSize?
+    /// Counts the scroll views: a settled change of size makes a new one.
+    @State private var scrollViewID = 0
     /// The photo or video open in the viewer, and the file open in Quick Look. The thread holds them, outside
-    /// the scroll view it swaps on a change of width, so turning the device never closes them.
+    /// the scroll view it swaps on a change of size, so turning the device never closes them.
     @State private var viewing: MediaTarget?
     @State private var previewURL: URL?
     /// Scrolls the thread. One-off requests, never a bound `ScrollPosition`: a position keeps its target and
@@ -60,35 +66,43 @@ struct ChatView: View {
                     onScreen = ids
                     if !ids.isEmpty { visibleIDs = ids }
                 }
-                .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.9) { ids in
-                    fullyOnScreen = ids
+                .onScrollPhaseChange { _, phase in
+                    if phase == .interacting { userScrolled = true }
                 }
                 .onAppear { scroller = proxy }
+                .frame(width: threadSize?.width, height: threadSize?.height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .environment(\.openMedia) { viewing = $0 }
         .environment(\.previewFile) { previewURL = $0 }
         .mediaViewer($viewing, canShare: !session.stored.noDownload)
         .quickLookPreview($previewURL)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
-            // Before the first page is placed there is nothing to keep, and the task below would never clear it.
-            if settled && width > 0 && abs(newWidth - width) > 1 && keptID == nil {
-                // The hit the thread opened at while it is on screen, otherwise the message in the middle.
-                if let anchor = model.anchor, visibleIDs.isEmpty || visibleIDs.contains(anchor) {
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+            // The first layout gave the scroll view this size already.
+            if threadSize == nil { threadSize = newSize }
+            // Before the first page is placed there is nothing to keep.
+            if settled && size != .zero && newSize.differs(from: size) && keptID == nil {
+                // The hit the thread opened at, until the user scrolls away from it; otherwise the message in the
+                // middle.
+                if let anchor = model.anchor, !userScrolled || visibleIDs.isEmpty || visibleIDs.contains(anchor) {
                     keptID = anchor
                 } else if !visibleIDs.isEmpty {
                     keptID = visibleIDs[visibleIDs.count / 2]
                 }
             }
-            width = newWidth
+            size = newSize
         }
-        .task(id: width) {
-            // Wait for the rows to finish rewrapping, then show the same messages again.
-            guard settled, let kept = keptID else { return }
+        .task(id: size) {
+            // Once the size settles, a new scroll view at it, showing the same messages again.
+            guard let laidOut = threadSize, size.differs(from: laidOut) else { return }
             try? await Task.sleep(for: .milliseconds(250))
             if Task.isCancelled { return }
-            layoutWidth = width
-            await place(kept)
-            if Task.isCancelled { return }
+            threadSize = size
+            scrollViewID += 1
+            if let kept = keptID {
+                await place(kept)
+                if Task.isCancelled { return }
+            }
             keptID = nil
         }
         .overlay { emptyState }
@@ -112,13 +126,14 @@ struct ChatView: View {
         }
         .task {
             model.sessionEnded = { [weak store] client in await store?.sessionEnded(client) }
-            guard !model.loaded else { return }
-            await model.open()
+            if !model.loaded { await model.open() }
+            // A task cancelled before the first page was placed (the user left the chat) places it on return.
+            guard !settled, !Task.isCancelled else { return }
             // The first offset is set while the list is still empty, so place the first page explicitly.
             if let anchor = model.anchor, model.window.messages.contains(where: { $0.id == anchor }) {
                 // The first page ends at the hit. With nothing under it the hit could only rest at the bottom
                 // edge, under the Jump to Latest button, so the page after it comes first.
-                await model.loadNewer()
+                if model.window.messages.last?.id == anchor { await model.loadNewer() }
                 await place(anchor)
             } else {
                 await pinNewest()
@@ -136,7 +151,7 @@ struct ChatView: View {
         }
     }
 
-    /// The scroll view with the messages. A new one once a change of width settles: an old one keeps the lazy
+    /// The scroll view with the messages. A new one once a change of size settles: an old one keeps the lazy
     /// stack's stale estimate of the rows it has not drawn, and can rest on an empty stretch past the last row.
     private var thread: some View {
         ScrollView {
@@ -162,7 +177,7 @@ struct ChatView: View {
             .frame(maxWidth: DeviceLayout.isPad ? ReadableWidth.thread : nil)
             .frame(maxWidth: .infinity)
         }
-        .id(layoutWidth)
+        .id(scrollViewID)
     }
 
     private var navigationTitle: String {
@@ -191,13 +206,12 @@ struct ChatView: View {
 
     /// Centres a message. The lazy stack scrolls by its estimate of the rows it has not drawn and corrects the
     /// estimate as it draws them, so one scroll can leave the message at an edge or past it. Every pass scrolls
-    /// with the rows the one before drew; after the first few, a message nine tenths on screen is placed.
+    /// with the rows the one before drew. All passes run: a message already on screen can still sit low.
     private func place(_ id: Int) async {
-        for pass in 0..<8 {
+        for _ in 0..<8 {
             scroller?.scrollTo(id, anchor: .center)
             try? await Task.sleep(for: .milliseconds(150))
             if Task.isCancelled { return }
-            if pass >= 3 && fullyOnScreen.contains(id) { return }
         }
     }
 
@@ -215,7 +229,7 @@ struct ChatView: View {
 
     /// Loads the page above and keeps the message that was on top where it was.
     private func loadOlder() async {
-        // A new scroll view (after a change of width) asks while the old one's request still winds down; wait
+        // A new scroll view (after a change of size) asks while the old one's request still winds down; wait
         // for it, or the spinner would stay with no request behind it.
         while model.loading != nil {
             try? await Task.sleep(for: .milliseconds(100))
@@ -278,4 +292,11 @@ final class ChatAvailability {
     private(set) var generation = 0
 
     func chatWentAway() { generation += 1 }
+}
+
+private extension CGSize {
+    /// More than a point apart in either direction.
+    func differs(from other: CGSize) -> Bool {
+        abs(width - other.width) > 1 || abs(height - other.height) > 1
+    }
 }
