@@ -18,10 +18,10 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     # The test-count floors; raise them when a change adds tests. scripts/mini-test.sh reads them by name.
-    # 254 = 246 unit tests plus 8 UI tests. 16 = 7 shared UI tests plus 9 iPad layout tests.
+    # 254 = 246 unit tests plus 8 UI tests. 17 = 7 shared UI tests plus 10 iPad layout tests.
     env:
       MIN_TESTS_IPHONE: 254
-      MIN_TESTS_IPAD: 16
+      MIN_TESTS_IPAD: 17
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
