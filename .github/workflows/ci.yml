@@ -19,11 +19,11 @@ jobs:
     timeout-minutes: 60
     # The test-count floors; raise them when a change adds tests. scripts/mini-test.sh reads them by name.
     # 251 = 244 unit tests plus 7 UI tests (launch, viewer browse, viewer search, wrong password, share link, store
-    # screenshots, demo mode). 12 = those UI tests on an iPad, without the store screenshots, plus the 6 iPad
+    # screenshots, demo mode). 13 = those UI tests on an iPad, without the store screenshots, plus the 7 iPad
     # layout tests.
     env:
       MIN_TESTS_IPHONE: 251
-      MIN_TESTS_IPAD: 12
+      MIN_TESTS_IPAD: 13
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
