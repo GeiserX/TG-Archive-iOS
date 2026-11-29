@@ -1,4 +1,3 @@
-import QuickLook
 import SwiftUI
 
 /// A file: an icon, its name and its size. Tapping downloads it into `tmp/Media` and opens it in Quick Look,
@@ -11,7 +10,7 @@ struct DocumentCell: View {
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 44
     @State private var download: Task<Void, Never>?
     @State private var failure: MediaFailure?
-    @State private var preview: URL?
+    @Environment(\.previewFile) private var previewFile
 
     private var reason: MediaUnavailable? {
         MediaUnavailable.reason(for: media, noDownload: context.noDownload)
@@ -60,7 +59,6 @@ struct DocumentCell: View {
         .disabled(reason != nil || download != nil)
         .frame(width: MediaFrame.width, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .quickLookPreview($preview)
         // The cancelled task clears `download` itself when it ends, so a new download never starts beside it.
         .onDisappear { download?.cancel() }
     }
@@ -73,7 +71,7 @@ struct DocumentCell: View {
         download = Task {
             do {
                 let url = try await loader.file(ref: context.ref, key: media.key, fileName: media.fileName)
-                if !Task.isCancelled { preview = url }
+                if !Task.isCancelled { previewFile?(url) }
             } catch {
                 let mapped = error as? MediaFailure ?? .failed(APIError.from(transport: error))
                 if !mapped.isCancellation, !Task.isCancelled { failure = mapped }
