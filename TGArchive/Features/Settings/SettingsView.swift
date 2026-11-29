@@ -91,6 +91,22 @@ struct SettingsView: View {
                     }
                     .disabled(model.isSigningOut)
                     .accessibilityIdentifier("settings.signOut")
+                    // On the button, not the form: an iPad shows the question in a popover that points at the
+                    // row it came from. An iPhone shows it from the bottom either way.
+                    .confirmationDialog(
+                        Text(isAnonymous ? LocalizedStringKey("settings.disconnect.confirm.title") : LocalizedStringKey("settings.signOut.confirm.title")),
+                        isPresented: $confirmingSignOut,
+                        titleVisibility: .visible
+                    ) {
+                        Button(role: .destructive) {
+                            Task { @MainActor in await model.signOut(using: store) }
+                        } label: {
+                            Text(signOutTitle)
+                        }
+                        .accessibilityIdentifier("settings.signOut.confirm")
+                    } message: {
+                        Text(isAnonymous ? LocalizedStringKey("settings.disconnect.confirm.message") : LocalizedStringKey("settings.signOut.confirm.message"))
+                    }
                 }
             }
             .readableContentWidth()
@@ -98,20 +114,6 @@ struct SettingsView: View {
             .errorBanner(model.error, retry: reload)
             .task { await model.load(session, store: store) }
             .refreshable { await model.load(session, store: store) }
-            .confirmationDialog(
-                Text(isAnonymous ? LocalizedStringKey("settings.disconnect.confirm.title") : LocalizedStringKey("settings.signOut.confirm.title")),
-                isPresented: $confirmingSignOut,
-                titleVisibility: .visible
-            ) {
-                Button(role: .destructive) {
-                    Task { @MainActor in await model.signOut(using: store) }
-                } label: {
-                    Text(signOutTitle)
-                }
-                .accessibilityIdentifier("settings.signOut.confirm")
-            } message: {
-                Text(isAnonymous ? LocalizedStringKey("settings.disconnect.confirm.message") : LocalizedStringKey("settings.signOut.confirm.message"))
-            }
         }
     }
 

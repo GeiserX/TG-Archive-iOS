@@ -61,8 +61,8 @@ struct ChatListScreen: View {
 
     var body: some View {
         List {
-            // The launch check's banner already says it when it is the same error.
-            if let error = model.error, error != store?.connectionProblem {
+            // Shown even when the launch check's banner says the same: only this row offers Retry.
+            if let error = model.error {
                 Section {
                     ErrorRow(error: error) { await model.retry() }
                 }

@@ -8,4 +8,20 @@ enum Route: Hashable, Sendable {
     case topics(ref: String, title: String)
     /// The archived chats: the same list with `archived=true`.
     case archived
+
+    /// True when both lead to the same screen. Titles are left out: a refreshed list can carry a chat's new
+    /// title while the open chat keeps the one it was opened with.
+    func isSameScreen(as other: Route?) -> Bool {
+        guard let other else { return false }
+        switch (self, other) {
+        case let (.chat(ref, _, topicID, anchor), .chat(otherRef, _, otherTopicID, otherAnchor)):
+            return ref == otherRef && topicID == otherTopicID && anchor == otherAnchor
+        case let (.topics(ref, _), .topics(otherRef, _)):
+            return ref == otherRef
+        case (.archived, .archived):
+            return true
+        default:
+            return false
+        }
+    }
 }
