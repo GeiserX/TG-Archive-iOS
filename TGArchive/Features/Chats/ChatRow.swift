@@ -37,7 +37,7 @@ struct ChatRow: View {
             }
             Text(chat.displayTitle)
                 .font(.headline)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                .lineLimit(DeviceLayout.isPad || dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 .layoutPriority(1)
             if chat.showsDeletedAccountMarker {
                 DeletedAccountMarker()

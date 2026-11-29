@@ -1,4 +1,5 @@
 import XCTest
+import Vision
 
 /// The iPad layout (docs/DESIGN.md section 3.8), on the archive bundled in the app, so it needs no demo server.
 /// iPad only: CI and scripts/mini-test.sh run it on an iPad simulator and leave it out on an iPhone. An
@@ -25,6 +26,29 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(row.isHittable, "the list left the screen when the chat opened")
         let message = try XCTUnwrap(firstHittable(elements(prefixed: "message.")), "no message on screen")
         XCTAssertLessThanOrEqual(row.frame.maxX, message.frame.minX, "the chat is not beside the list")
+    }
+
+    /// Accessibility labels contain the full title even when the visible text truncates.
+    func testSidebarShowsTheFullHarborTownTitle() throws {
+        try launchSignedOut()
+        signIn(username: Demo.masterUsername, password: Demo.masterPassword)
+        let row = chatRow("Harbor Town Weekly")
+        for _ in 0..<6 where !(row.exists && row.isHittable) {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(row.isHittable)
+
+        let window = app.windows.firstMatch.frame
+        let screen = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+        let scale = CGFloat(screen.width) / window.width
+        let bounds = row.frame.intersection(window).offsetBy(dx: -window.minX, dy: -window.minY)
+        let pixels = bounds.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+        let image = try XCTUnwrap(screen.cropping(to: pixels))
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        XCTAssertTrue(text.contains("Harbor Town") && text.contains("Weekly"), "visible row text: \(text)")
     }
 
     /// Turning the iPad keeps the open chat and its messages on screen.
@@ -135,6 +159,32 @@ final class SplitLayoutTests: DemoTestCase {
             rotate(to: orientation)
             XCTAssertLessThanOrEqual(clearCache.frame.width, 680, "a Settings row runs \(clearCache.frame.width) pt wide")
         }
+    }
+
+    func testSignInStaysAboveTheLandscapeKeyboard() throws {
+        try launchSignedOut()
+        openSignIn()
+        rotate(to: .landscapeLeft)
+
+        let username = app.textFields["signin.username"]
+        let password = app.secureTextFields["signin.password"]
+        for _ in 0..<4 where !(username.exists && username.isHittable) {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        replaceText(in: username, with: Demo.viewerUsername)
+        username.typeText("\n")
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+        password.typeText("not-the-demo-password")
+
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        let submit = app.buttons["signin.submit"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(submit.frame.maxY, keyboard.frame.minY + 1,
+                                 "Sign In at \(submit.frame) is behind the keyboard at \(keyboard.frame)")
+        XCTAssertTrue(submit.isHittable, "Sign In is unreachable while entering a password")
+        submit.tap()
+        XCTAssertTrue(element("banner.message").waitForExistence(timeout: 10), "Sign In did not submit")
     }
 
     /// Searches the demo for "trailhead" and opens the first hit beside the results. Returns the hit's row and its
