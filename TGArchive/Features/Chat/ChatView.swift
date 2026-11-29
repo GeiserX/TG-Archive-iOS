@@ -18,21 +18,10 @@ struct ChatView: View {
     @State private var visibleIDs: [Int] = []
     /// The messages on screen right now, empty while the lazy stack draws none.
     @State private var onScreen: [Int] = []
-    /// The room the thread has. A turned or resized window rewraps every row, and the old offset can point past
-    /// them.
-    @State private var size: CGSize = .zero
-    /// The message to bring back once a change of size settles.
-    @State private var keptID: Int?
+    @State private var layout = ThreadLayout()
     /// The user has scrolled the thread. Until then a thread opened at a search hit keeps the hit through
     /// rotations, even when the rows seen mid-turn leave it out.
     @State private var userScrolled = false
-    /// The size the scroll view was laid out at, nil before the first layout. While the window turns or resizes
-    /// the scroll view keeps it, and once the change settles a new scroll view takes the new size. A lazy stack
-    /// resized inside a rotation's layout pass could loop there for good, its prefetching starting pass after
-    /// pass, and the app froze.
-    @State private var threadSize: CGSize?
-    /// Counts the scroll views: a settled change of size makes a new one.
-    @State private var scrollViewID = 0
     /// The photo or video open in the viewer, and the file open in Quick Look. The thread holds them, outside
     /// the scroll view it swaps on a change of size, so turning the device never closes them.
     @State private var viewing: MediaTarget?
@@ -70,40 +59,19 @@ struct ChatView: View {
                     if phase == .interacting { userScrolled = true }
                 }
                 .onAppear { scroller = proxy }
-                .frame(width: threadSize?.width, height: threadSize?.height)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .frame(width: layout.laidOutSize?.width, height: layout.laidOutSize?.height)
+                // The frozen inner frame must fit inside the size the containing pane proposes.
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         }
         .environment(\.openMedia) { viewing = $0 }
         .environment(\.previewFile) { previewURL = $0 }
         .mediaViewer($viewing, canShare: !session.stored.noDownload)
         .quickLookPreview($previewURL)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
-            // The first layout gave the scroll view this size already.
-            if threadSize == nil { threadSize = newSize }
-            // Before the first page is placed there is nothing to keep.
-            if settled && size != .zero && newSize.differs(from: size) && keptID == nil {
-                // The hit the thread opened at, until the user scrolls away from it; otherwise the message in the
-                // middle.
-                if let anchor = model.anchor, !userScrolled || visibleIDs.isEmpty || visibleIDs.contains(anchor) {
-                    keptID = anchor
-                } else if !visibleIDs.isEmpty {
-                    keptID = visibleIDs[visibleIDs.count / 2]
-                }
-            }
-            size = newSize
+            layout.measure(newSize, keeping: resizeTarget)
         }
-        .task(id: size) {
-            // Once the size settles, a new scroll view at it, showing the same messages again.
-            guard let laidOut = threadSize, size.differs(from: laidOut) else { return }
-            try? await Task.sleep(for: .milliseconds(250))
-            if Task.isCancelled { return }
-            threadSize = size
-            scrollViewID += 1
-            if let kept = keptID {
-                await place(kept)
-                if Task.isCancelled { return }
-            }
-            keptID = nil
+        .task(id: layout.size) {
+            await layout.settle(place: place)
         }
         .overlay { emptyState }
         .overlay(alignment: .bottomTrailing) { jumpButton }
@@ -177,7 +145,17 @@ struct ChatView: View {
             .frame(maxWidth: DeviceLayout.isPad ? ReadableWidth.thread : nil)
             .frame(maxWidth: .infinity)
         }
-        .id(scrollViewID)
+        .id(layout.scrollViewID)
+    }
+
+    private var resizeTarget: Int? {
+        // Before the first page is placed there is nothing to keep. Keep a search hit until the user scrolls
+        // away from it, then keep the middle visible message.
+        guard settled else { return nil }
+        if let anchor = model.anchor, !userScrolled || visibleIDs.isEmpty || visibleIDs.contains(anchor) {
+            return anchor
+        }
+        return visibleIDs.isEmpty ? nil : visibleIDs[visibleIDs.count / 2]
     }
 
     private var navigationTitle: String {
@@ -292,6 +270,36 @@ final class ChatAvailability {
     private(set) var generation = 0
 
     func chatWentAway() { generation += 1 }
+}
+
+/// Freezes the scroll view at its last layout size while the pane changes size. Resizing the lazy stack
+/// during rotation can freeze the app as its prefetching starts one layout pass after another.
+@MainActor @Observable
+final class ThreadLayout {
+    private(set) var size: CGSize = .zero
+    private(set) var laidOutSize: CGSize?
+    private(set) var scrollViewID = 0
+    private(set) var keptID: Int?
+
+    func measure(_ newSize: CGSize, keeping target: @autoclosure () -> Int?) {
+        if laidOutSize == nil { laidOutSize = newSize }
+        if size != .zero, newSize.differs(from: size), keptID == nil { keptID = target() }
+        size = newSize
+    }
+
+    func settle(place: (Int) async -> Void) async {
+        guard let laidOutSize, !Task.isCancelled else { return }
+        if size.differs(from: laidOutSize) {
+            try? await Task.sleep(for: .milliseconds(250))
+            if Task.isCancelled { return }
+            self.laidOutSize = size
+            scrollViewID += 1
+        }
+        // A fractional resize can cancel placement without requiring another scroll view.
+        guard let keptID else { return }
+        await place(keptID)
+        if !Task.isCancelled { self.keptID = nil }
+    }
 }
 
 private extension CGSize {

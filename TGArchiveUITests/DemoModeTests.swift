@@ -3,6 +3,38 @@ import XCTest
 /// "Try the demo" on the connect screen opens the archive bundled in the app, with no server: this test runs
 /// with or without the demo server.
 final class DemoModeTests: DemoTestCase {
+    func testThreadFitsItsPaneAfterReturningToPortrait() throws {
+        XCUIDevice.shared.orientation = .portrait
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        startDemo()
+        openChat(titled: "Juniper")
+
+        rotate(to: .landscapeLeft)
+        rotate(to: .portrait)
+
+        let window = app.windows.firstMatch.frame
+        let sidebarRow = elements(prefixed: "chat.row.")
+            .matching(NSPredicate(format: "label CONTAINS 'Juniper'")).firstMatch
+        let leftEdge = isPad ? sidebarRow.frame.maxX : window.minX
+        let messages = elements(prefixed: "message.")
+        XCTAssertTrue(messages.firstMatch.exists, "the thread is blank after returning to portrait")
+        let thread = app.scrollViews.containing(.any, identifier: messages.firstMatch.identifier).firstMatch
+        XCTAssertTrue(thread.exists, "no thread scroll view")
+        let viewport = thread.frame.intersection(window)
+        let visibleMessages = messages.allElementsBoundByIndex.filter {
+            let frame = $0.frame
+            return !frame.isEmpty && frame.minY < viewport.maxY && frame.maxY > viewport.minY
+        }
+        XCTAssertFalse(visibleMessages.isEmpty, "no message intersects the thread vertically")
+        for message in visibleMessages {
+            let frame = message.frame
+            XCTAssertGreaterThanOrEqual(frame.minX, leftEdge - 3,
+                                        "\(message.identifier) at \(frame) crosses the pane's left edge at \(leftEdge)")
+            XCTAssertLessThanOrEqual(frame.maxX, window.maxX + 3,
+                                     "\(message.identifier) at \(frame) crosses the window's right edge at \(window.maxX)")
+        }
+    }
+
     func testDemoOpensReadsSearchesAndExits() throws {
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         startDemo()

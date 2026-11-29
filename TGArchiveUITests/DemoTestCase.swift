@@ -236,12 +236,12 @@ class DemoTestCase: XCTestCase {
                        file: file, line: line)
     }
 
-    /// Turns the device and lets the layout settle. On an iPad it fails unless the app's window turned too: a
+    /// Turns the device and lets the layout settle. It fails unless the app's window turned too: a
     /// simulator can stop turning its screen, and a test that turned nothing would pass without checking anything.
     func rotate(to orientation: UIDeviceOrientation, file: StaticString = #filePath, line: UInt = #line) {
         XCUIDevice.shared.orientation = orientation
         RunLoop.current.run(until: Date().addingTimeInterval(2.5))
-        guard isPad, orientation.isPortrait || orientation.isLandscape else { return }
+        guard orientation.isPortrait || orientation.isLandscape else { return }
         let deadline = Date().addingTimeInterval(5)
         var window = app.windows.firstMatch.frame
         while (window.width > window.height) != orientation.isLandscape && Date() < deadline {
