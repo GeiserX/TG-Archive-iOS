@@ -43,6 +43,9 @@ jobs:
       - name: Check for undeclared Required Reason APIs
         run: scripts/check-required-reason-apis.sh --self-test && scripts/check-required-reason-apis.sh
 
+      - name: Test simulator selection
+        run: bash scripts/test-pick-simulator.sh
+
       - name: Start the demo server
         env:
           DATA_DIR: ${{ runner.temp }}/demo-data
@@ -54,16 +57,7 @@ jobs:
       - name: Pick a 6.9-inch simulator
         id: sim
         run: |
-          udid=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          version = lambda runtime: [int(p) for p in runtime.split("iOS-")[1].split("-")]
-          for runtime in sorted((r for r in devices if ".iOS-" in r), key=version, reverse=True):
-              for device in sorted(devices[runtime], key=lambda d: d["name"], reverse=True):
-                  if device["name"].startswith("iPhone") and device["name"].endswith("Pro Max"):
-                      print(device["udid"]); sys.exit(0)
-          sys.exit("no iPhone Pro Max simulator available")
-          ')
+          udid=$(scripts/pick-simulator.sh iphone-pro-max)
           xcrun simctl bootstatus "$udid" -b >/dev/null
           xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
             --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
