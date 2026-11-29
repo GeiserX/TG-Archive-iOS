@@ -183,7 +183,12 @@ Stage 11 note: App Review rejected 0.2.1 (build 4) on 2026-11-28 under Guideline
 - **Sign Out and Disconnect:** the confirmation hangs on the button, so an iPad shows its popover at that row; on the form it floated over the tabs.
 - **Exit Demo** is a 44 pt target, and the demo banner is that tall.
 - Wording that named the device now says "this device".
-- **Tested on simulators only, iOS 26.5:** iPad Air 11-inch (M4), the reviewer's screen size, and iPad Pro 13-inch (M5). No iPadOS 27 runtime was available, so iPadOS 27 is untested.
+
+The outer thread frame accepts the pane's proposed width and height while the inner scroll view holds its last size. This lets an iPhone or iPad return to portrait without keeping the landscape width. If a fractional resize interrupts message placement, the next size task finishes placement even when the scroll view can keep its size. The task clears the saved message after placement finishes.
+
+Chat titles can wrap to two lines in the iPad sidebar. When a focused sign-in field leaves too little vertical space, the form pins Sign In above the keyboard.
+
+The iPad layout has simulator coverage on iOS 26.5 and 27.2. The 27.2 rotation tests run on iPad Air 11-inch (M4), iPad mini (A20 Pro), and iPhone 18 Pro Max. The store screenshots run on iPad Pro 13-inch (M5).
 
 ## 4. Session handling
 
@@ -216,6 +221,8 @@ CI starts the demo on the `macos-latest` runner (`brew install uv`), runs the un
 Stage 9 note: CI also installs ffmpeg, because the live playback test reads a voice note and a video that exist only when ffmpeg made them. It runs on the newest iPhone Pro Max simulator with the status bar pinned, so the screenshot test writes 6.9-inch (1320 x 2868) PNGs, which CI checks and uploads as the `store-screenshots` artifact.
 
 Stage 11 note: CI then runs the UI tests again on an 11-inch iPad Air, with the iPad layout tests (`SplitLayoutTests`, left out of the iPhone pass) and without the screenshots, from the same build (`test-without-building`), and gates that pass on `MIN_TESTS_IPAD`. A 13-inch iPad Pro takes the iPad store screenshots (2064 x 2752), which CI checks and uploads as `store-screenshots-ipad`. The floors are job variables, `MIN_TESTS_IPHONE` and `MIN_TESTS_IPAD`, which `scripts/mini-test.sh` reads by name; `MINI_DEVICE=iphone|ipad-11|ipad-13` picks the pass, and `scripts/pick-simulator.sh` takes the same kinds. The three passes sign in about ten times, under the demo's limit of 15 per 5 minutes.
+
+CI also uses the shared picker for `iphone-pro-max`. The picker sorts iOS runtimes by the leading version numbers in their identifiers, including runtimes with a model suffix. Photo tests check that the tap point is inside the thread viewport and clear of the navigation and tab bars. [Simulator picker](../scripts/pick-simulator.sh)
 
 ## 6. App Review plan
 
