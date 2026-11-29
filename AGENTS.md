@@ -22,7 +22,8 @@ brew install xcodegen
 xcodegen generate                                  # writes TGArchive.xcodeproj from project.yml
 xcodebuild test -project TGArchive.xcodeproj -scheme TGArchive \
   -destination "platform=iOS Simulator,id=$(scripts/pick-simulator.sh)" \
-  -parallel-testing-enabled NO
+  -skip-testing:TGArchiveUITests/SplitLayoutTests \
+  -parallel-testing-enabled NO                     # SplitLayoutTests run only on an iPad: MINI_DEVICE=ipad-11
 scripts/check-required-reason-apis.sh --self-test && scripts/check-required-reason-apis.sh
 ```
 
