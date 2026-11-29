@@ -169,16 +169,7 @@ jobs:
           xcrun simctl shutdown "$udid"
 
       - name: Check the iPad store screenshots
-        run: |
-          shopt -s nullglob
-          shots=(build/screenshots-ipad/*.png)
-          echo "${#shots[@]} screenshots"
-          [[ ${#shots[@]} -eq 5 ]] || { echo "expected 5 iPad store screenshots" >&2; exit 1; }
-          for shot in "${shots[@]}"; do
-            size=$(sips -g pixelWidth -g pixelHeight "$shot" | awk '/pixel(Width|Height)/ { printf "%s ", $2 }')
-            echo "$shot: $size"
-            [[ "$size" == "2064 2752 " ]] || { echo "$shot is not 2064 x 2752" >&2; exit 1; }
-          done
+        run: scripts/check-ipad-store-screenshots.sh build/results-ipad-screenshots.xcresult build/screenshots-ipad
 
       - name: Keep the iPad store screenshots
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -6,7 +6,7 @@
 # Env:
 #   MINI_DEVICE         iphone (default): the unit and UI tests on an iPhone, as CI's first pass;
 #                       ipad-11: the UI tests on an 11-inch iPad, as CI's iPad pass;
-#                       ipad-13: the store screenshots on a 13-inch iPad
+#                       ipad-13: the store screenshots on a 13-inch iPad, in .../build/screenshots-ipad
 #   MINI_HOST           ssh destination of the build Mac (required, for example a host alias from ~/.ssh/config)
 #   MINI_ROOT           scratch folder on it (default tg-archive-ios-build, relative to the remote home)
 #   MINI_LANE           subfolder for this checkout (default: the checkout's folder name); the sources go to
@@ -48,18 +48,25 @@ ssh "$MINI_HOST" "bash -s -- $(printf '%q ' "$LANE_DIR" "$MIN_TESTS" "${TGARCHIV
 # would otherwise swallow the rest of the script.
 main() {
 set -euo pipefail
-lane_dir=$1 min_tests=$2 demo_url=$3 device=$4
+lane_dir=$(cd "$1" && pwd)
+min_tests=$2 demo_url=$3 device=$4
 read -r -a selection <<<"$5"
 cd "$lane_dir/src"
 xcodegen generate --quiet
 udid=$(scripts/pick-simulator.sh "$device")
 rm -rf "$lane_dir/build/results.xcresult"
 mkdir -p "$lane_dir/build"
+shot_dir=""
+if [[ "$device" == ipad-13 ]]; then
+    shot_dir="$lane_dir/build/screenshots-ipad"
+    rm -rf "$shot_dir"
+    mkdir -p "$shot_dir"
+fi
 echo "testing on $device simulator $udid, at least $min_tests tests"
 
 # xcodebuild hands TEST_RUNNER_<NAME> to the test process as <NAME>.
 set +e
-TEST_RUNNER_TGARCHIVE_DEMO_URL="$demo_url" xcodebuild test \
+TEST_RUNNER_TGARCHIVE_DEMO_URL="$demo_url" TEST_RUNNER_TGARCHIVE_SCREENSHOT_DIR="$shot_dir" xcodebuild test \
     -project TGArchive.xcodeproj -scheme TGArchive \
     -destination "platform=iOS Simulator,id=$udid" "${selection[@]}" \
     -derivedDataPath "$lane_dir/build/dd" -resultBundlePath "$lane_dir/build/results.xcresult" \
@@ -74,6 +81,10 @@ grep -a -E "^[[:space:]]*Executed [0-9]+ tests?|Test run with [0-9]+ tests?|\*\*
 if [[ ! -d "$lane_dir/build/results.xcresult" ]]; then
     echo "no result bundle: the build failed before any test ran (full log: $lane_dir/test.log)" >&2
     exit 1
+fi
+if [[ "$device" == ipad-13 ]]; then
+    scripts/check-ipad-store-screenshots.sh "$lane_dir/build/results.xcresult" "$shot_dir" "$min_tests"
+    exit "$build_status"
 fi
 xcrun xcresulttool get test-results summary --path "$lane_dir/build/results.xcresult" --compact \
     | python3 -c '
