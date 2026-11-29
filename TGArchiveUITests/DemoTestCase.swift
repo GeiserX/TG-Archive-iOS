@@ -252,30 +252,41 @@ class DemoTestCase: XCTestCase {
                        "the app's window \(window.size) did not turn to \(orientation.rawValue)", file: file, line: line)
     }
 
-    /// Finds a photo whose centre is within the thread viewport and clear of the bars. A photo can be hittable
-    /// even when its centre is behind a navigation bar or the floating tabs.
+    /// Finds a photo fully inside the thread viewport and clear of the bars. Waits for it to stop moving so
+    /// the tap lands at the checked point when the thread places its first page.
     func photoClearOfTheTabs(file: StaticString = #filePath, line: UInt = #line) throws -> XCUICoordinate {
+        let window = app.windows.firstMatch
         let thread = app.scrollViews.containing(NSPredicate(format: "identifier BEGINSWITH 'message.'")).firstMatch
         let photos = thread.buttons.matching(NSPredicate(format: "label == 'Photo'"))
-        func clear() -> XCUICoordinate? {
-            let viewport = thread.frame.intersection(app.windows.firstMatch.frame)
+        func clearFrame() -> CGRect? {
+            let viewport = thread.frame.intersection(window.frame)
             let tabBar = app.tabBars.firstMatch
             let tabs = tabBar.exists ? [tabBar.frame] : (0..<3).map { tab($0) }.filter(\.exists).map(\.frame)
             let bars = tabs + app.navigationBars.allElementsBoundByIndex.map(\.frame)
-            for photo in photos.allElementsBoundByIndex where photo.isHittable {
+            for photo in photos.allElementsBoundByIndex {
                 let frame = photo.frame
-                let point = CGPoint(x: frame.midX, y: frame.midY)
-                if viewport.contains(point), !bars.contains(where: { $0.contains(point) }) {
-                    return photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                if !frame.isEmpty, viewport.contains(frame), !bars.contains(where: { $0.intersects(frame) }),
+                   photo.isHittable {
+                    return frame
                 }
             }
             return nil
         }
-        for _ in 0..<8 {
-            if let point = clear() { return point }
-            thread.swipeDown()
+        var settledFrame: CGRect?
+        for attempt in 0...8 {
+            let before = clearFrame()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+            let after = clearFrame()
+            if let before, before == after {
+                settledFrame = before
+                break
+            }
+            if before == nil, after == nil, attempt < 8 { thread.swipeDown() }
         }
-        return try XCTUnwrap(clear(), "no photo tap point clear of the bars", file: file, line: line)
+        let frame = try XCTUnwrap(settledFrame, "no settled photo clear of the bars", file: file, line: line)
+        let origin = window.frame.origin
+        return window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX - origin.x, dy: frame.midY - origin.y))
     }
 
     /// The first element of `query` that is on screen.
