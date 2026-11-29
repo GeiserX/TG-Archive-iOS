@@ -184,13 +184,15 @@ Stage 11 note: App Review rejected 0.2.1 (build 4) on 2026-11-28 under Guideline
 - **Exit Demo** is a 44 pt target, and the demo banner is that tall.
 - Wording that named the device now says "this device".
 
-The outer thread frame accepts the pane's proposed width and height while the inner scroll view holds its last size. This lets an iPhone or iPad return to portrait without keeping the landscape width. If a fractional resize interrupts message placement, the next size task finishes placement even when the scroll view can keep its size. The task clears the saved message after placement finishes.
+The outer thread frame accepts the pane's proposed width and height while the inner scroll view holds its last size. This lets an iPhone or iPad return to portrait without keeping the landscape width. If the pane returns to its original size before a rebuild, the thread discards the saved message. Once a rebuild starts placement, the next size task can finish it after an interruption, even when the pane returns to the rebuilt size or changes by a fraction of a point. The task clears the saved message after placement finishes.
+
+`ThreadViewportTests` changes the pane's size in a synchronous layout pass and checks that the existing scroll view holds its size until the rebuild. Removing the scroll view's fixed frame makes that check fail immediately. The repeat-turn UI test also checks that the thread remains responsive and returns to the search hit.
 
 When the search keyboard changes the pane as a thread opens, each replacement scroll view restarts initial placement until one finishes. If initial placement finishes while a size change is still settling, the resize keeps that message.
 
-Chat titles can wrap to two lines in the iPad sidebar. When a focused sign-in field leaves too little vertical space, the form pins Sign In above the keyboard.
+Chat titles can wrap to two lines in the iPad sidebar. When a focused sign-in field leaves too little vertical space, the form pins Sign In above the keyboard. The Share Link form puts the pinned button below the scroll viewport. When the viewport settles at a new size, the form scrolls the focused token field back into view.
 
-The iPad layout has simulator coverage on iOS 26.5 and 27.2. The 27.2 rotation tests run on iPad Air 11-inch (M4), iPad mini (A20 Pro), and iPhone 18 Pro Max. The store screenshots run on iPad Pro 13-inch (M5).
+The iPad layout has simulator coverage on iOS 26.5 and 27.2. The 27.2 rotation tests run on iPad Air 11-inch (M4), iPad mini (A20 Pro), and iPhone 18 Pro Max. The store screenshots run on iPad Pro 13-inch (M5). Hosted CI and `MINI_DEVICE=ipad-13` both require a passing screenshot test with zero skips and five 2064 × 2752 PNGs in its output directory.
 
 ## 4. Session handling
 
