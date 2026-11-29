@@ -5,7 +5,7 @@ struct PhotoCell: View {
     let message: Message
     let media: MessageMedia
     let context: ThreadContext
-    @State private var viewing: MediaTarget?
+    @Environment(\.openMedia) private var openMedia
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -14,7 +14,7 @@ struct PhotoCell: View {
                 .frame(width: MediaFrame.width)
         } else {
             Button {
-                viewing = MediaTarget(ref: context.ref, messageID: message.id, media: media)
+                openMedia?(MediaTarget(ref: context.ref, messageID: message.id, media: media))
             } label: {
                 Color.clear
                     .aspectRatio(MediaFrame.aspectRatio(media), contentMode: .fit)
@@ -33,7 +33,6 @@ struct PhotoCell: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text("preview.kind.photo"))
             .accessibilityAddTraits(.isImage)
-            .mediaViewer($viewing, canShare: !context.noDownload)
         }
     }
 }

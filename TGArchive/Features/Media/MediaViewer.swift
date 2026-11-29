@@ -1,6 +1,15 @@
 import AVKit
 import SwiftUI
 
+extension EnvironmentValues {
+    /// Opens the full-screen media viewer. The thread owns the viewer, not the cell: a lazy stack drops the
+    /// cells it stops drawing, and a thread swaps its scroll view when its width changes, so a viewer owned by a
+    /// cell closed when the device turned.
+    @Entry var openMedia: (@MainActor (MediaTarget) -> Void)?
+    /// Opens a downloaded file in Quick Look. The thread owns it for the same reason.
+    @Entry var previewFile: (@MainActor (URL) -> Void)?
+}
+
 extension View {
     /// Presents the full-screen media viewer while `target` is set. Sharing is offered only when the login may
     /// download files.
