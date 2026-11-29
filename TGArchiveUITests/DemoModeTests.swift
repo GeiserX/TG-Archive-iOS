@@ -4,17 +4,22 @@ import XCTest
 /// with or without the demo server.
 final class DemoModeTests: DemoTestCase {
     func testDemoOpensReadsSearchesAndExits() throws {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         startDemo()
+        // Exit Demo is a full-size tap target, not a line of footnote text.
+        let exit = element("demo.exit")
+        XCTAssertGreaterThanOrEqual(exit.frame.height, 44, "Exit Demo is \(exit.frame.height) pt tall")
+        XCTAssertGreaterThanOrEqual(exit.frame.width, 44, "Exit Demo is \(exit.frame.width) pt wide")
 
         // A thread, and one of its bundled photos in the viewer.
         openChat(titled: "Weekend Hikers")
-        let photos = app.buttons.matching(NSPredicate(format: "label == 'Photo'"))
-        for _ in 0..<8 where firstHittable(photos) == nil {
-            app.scrollViews.firstMatch.swipeDown()
-        }
-        let photo = try XCTUnwrap(firstHittable(photos), "no photo in the demo's Weekend Hikers")
-        photo.tap()
+        try photoClearOfTheTabs().tap()
         XCTAssertTrue(element("media.viewer.photo").waitForExistence(timeout: 10), "the demo photo did not open")
+        // Turning the device rebuilds the thread's rows; the viewer stays open through it.
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            rotate(to: orientation)
+            XCTAssertTrue(element("media.viewer.photo").exists, "the photo viewer closed when the device turned")
+        }
         element("media.viewer.done").tap()
         goBack()
 

@@ -64,4 +64,21 @@ struct ChatNavigationTests {
         #expect(navigation.detail == nil)
         #expect(navigation.sidebarPath == [.archived])
     }
+
+    @Test("The open chat's row stays selected when the list brings a new title")
+    func selectionIgnoresTitle() {
+        let renamed = Route.chat(ref: "hikers", title: "Hikers (2026)")
+        #expect(renamed.isSameScreen(as: hikers))
+        #expect(Route.topics(ref: "maker", title: "Makers").isSameScreen(as: forum))
+        #expect(Route.archived.isSameScreen(as: .archived))
+    }
+
+    @Test("Another chat, topic or search hit is not the open chat")
+    func selectionTellsScreensApart() {
+        #expect(!juniper.isSameScreen(as: hikers))
+        #expect(!topic.isSameScreen(as: .chat(ref: "maker", title: "Events", topicID: 8)))
+        #expect(!Route.chat(ref: "hikers", anchor: 12).isSameScreen(as: .chat(ref: "hikers", anchor: 13)))
+        #expect(!hikers.isSameScreen(as: nil))
+        #expect(!forum.isSameScreen(as: .chat(ref: "maker", title: "Maker Space")))
+    }
 }
