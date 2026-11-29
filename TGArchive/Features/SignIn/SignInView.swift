@@ -9,7 +9,8 @@ struct SignInView: View {
     @Environment(SessionStore.self) private var store
     @State private var model: SignInModel
     @FocusState private var focus: Field?
-    @State private var formHeight: CGFloat = .infinity
+    @State private var formSize: CGSize?
+    @State private var formViewportSize: CGSize?
     @ScaledMetric(relativeTo: .body) private var fullFormHeight: CGFloat = 480
 
     private enum Field: Hashable { case username, password, token }
@@ -24,75 +25,106 @@ struct SignInView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                if let notice {
-                    Section {
-                        Label { Text(notice) } icon: { Image(systemName: "info.circle") }
-                            .accessibilityIdentifier("signin.notice")
+            signInForm
+                .navigationTitle(Text("signin.title"))
+                .navigationBarTitleDisplayMode(.inline)
+                .errorBanner(model.error?.message)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(action: onChangeServer) { Text("signin.changeServer") }
+                            .disabled(store.isSigningIn)
+                            .accessibilityIdentifier("signin.changeServer")
                     }
                 }
-
-                Section {
-                    LabeledContent {
-                        Text(verbatim: server.host)
-                            .accessibilityIdentifier("signin.server")
-                    } label: {
-                        Text("signin.server")
-                    }
-                } footer: {
-                    Text("signin.server.footer")
-                }
-
-                Section {
-                    Picker(selection: $model.method) {
-                        Text("signin.method.account").tag(SignInModel.Method.account)
-                        Text("signin.method.link").tag(SignInModel.Method.shareLink)
-                    } label: {
-                        Text("signin.method")
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("signin.method")
-                }
-
-                credentials
-
-                if !pinsSubmit {
-                    Section {
-                        submitButton
-                    } footer: {
-                        Text("signin.footer.oneSession")
-                    }
-                }
-            }
-            .readableContentWidth()
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if pinsSubmit {
-                    submitButton
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: ReadableWidth.form)
-                        .frame(maxWidth: .infinity)
-                        .background(.regularMaterial)
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { formHeight = $0 }
-            .navigationTitle(Text("signin.title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .errorBanner(model.error?.message)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(action: onChangeServer) { Text("signin.changeServer") }
-                        .disabled(store.isSigningIn)
-                        .accessibilityIdentifier("signin.changeServer")
-                }
-            }
         }
     }
 
+    @ViewBuilder private var signInForm: some View {
+        if DeviceLayout.isPad {
+            ScrollViewReader { proxy in
+                VStack(spacing: 0) {
+                    form
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            if pinsSubmit && focus != .token { pinnedSubmit }
+                        }
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { formViewportSize = $0 }
+                        .task(id: focusedTokenViewport) {
+                            guard focusedTokenViewport != nil else { return }
+                            // Form can reset its scroll offset while the keyboard and pane are still moving.
+                            try? await Task.sleep(for: .milliseconds(300))
+                            guard !Task.isCancelled, focusedTokenViewport != nil else { return }
+                            proxy.scrollTo(Field.token, anchor: .center)
+                        }
+                    if pinsSubmit && focus == .token { pinnedSubmit }
+                }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { formSize = $0 }
+            }
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
+        Form {
+            if let notice {
+                Section {
+                    Label { Text(notice) } icon: { Image(systemName: "info.circle") }
+                        .accessibilityIdentifier("signin.notice")
+                }
+            }
+
+            Section {
+                LabeledContent {
+                    Text(verbatim: server.host)
+                        .accessibilityIdentifier("signin.server")
+                } label: {
+                    Text("signin.server")
+                }
+            } footer: {
+                Text("signin.server.footer")
+            }
+
+            Section {
+                Picker(selection: $model.method) {
+                    Text("signin.method.account").tag(SignInModel.Method.account)
+                    Text("signin.method.link").tag(SignInModel.Method.shareLink)
+                } label: {
+                    Text("signin.method")
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("signin.method")
+            }
+
+            credentials
+
+            if !pinsSubmit {
+                Section {
+                    submitButton
+                } footer: {
+                    Text("signin.footer.oneSession")
+                }
+            }
+        }
+        .readableContentWidth()
+    }
+
     private var pinsSubmit: Bool {
-        DeviceLayout.isPad && focus != nil && formHeight < fullFormHeight
+        DeviceLayout.isPad && focus != nil && (formSize?.height ?? .infinity) < fullFormHeight
+    }
+
+    private var focusedTokenViewport: CGSize? {
+        pinsSubmit && focus == .token ? formViewportSize : nil
+    }
+
+    private var pinnedSubmit: some View {
+        submitButton
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .frame(maxWidth: ReadableWidth.form)
+            .frame(maxWidth: .infinity)
+            .background(.regularMaterial)
     }
 
     private var submitButton: some View {
@@ -143,6 +175,7 @@ struct SignInView: View {
                 .lineLimit(1...4)
                 .focused($focus, equals: .token)
                 .accessibilityIdentifier("signin.token")
+                .id(Field.token)
             } footer: {
                 Text("signin.token.footer")
             }

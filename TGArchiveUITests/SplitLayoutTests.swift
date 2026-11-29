@@ -187,6 +187,35 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(element("banner.message").waitForExistence(timeout: 10), "Sign In did not submit")
     }
 
+    func testShareLinkFieldAndSignInStayVisibleWhenTurningWithTheKeyboardOpen() throws {
+        try launchSignedOut()
+        openSignIn()
+        app.segmentedControls.buttons["Share link"].tap()
+        let token = element("signin.token")
+        XCTAssertTrue(token.isHittable)
+        token.tap()
+        token.typeText("synthetic-token")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+
+        rotate(to: .landscapeLeft)
+
+        let keyboard = app.keyboards.firstMatch
+        let submit = app.buttons["signin.submit"]
+        XCTAssertTrue(keyboard.exists, "the keyboard closed during the turn")
+        XCTAssertTrue(token.isHittable,
+                      "the token field at \(token.frame) is unreachable with Sign In at \(submit.frame) and keyboard at \(keyboard.frame)")
+        XCTAssertTrue(submit.isHittable, "Sign In is unreachable")
+        XCTAssertLessThanOrEqual(submit.frame.maxY, keyboard.frame.minY + 1,
+                                 "Sign In at \(submit.frame) is behind the keyboard at \(keyboard.frame)")
+        XCTAssertLessThanOrEqual(token.frame.maxY, submit.frame.minY,
+                                 "the token field at \(token.frame) is behind Sign In at \(submit.frame)")
+        XCTAssertGreaterThanOrEqual(token.frame.minY, app.navigationBars.firstMatch.frame.maxY,
+                                    "the token field is behind the navigation bar")
+
+        app.typeText("-continued")
+        XCTAssertEqual(token.value as? String, "synthetic-token-continued")
+    }
+
     /// Searches the demo for "trailhead" and opens the first hit beside the results. Returns the hit's row and its
     /// message in the thread.
     private func openSearchHit() throws -> (hit: XCUIElement, message: XCUIElement) {
