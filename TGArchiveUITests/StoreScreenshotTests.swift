@@ -102,11 +102,7 @@ final class StoreScreenshotTests: DemoTestCase {
         shoot("chats")
 
         // The newest photo in the thread, full screen.
-        let photos = app.buttons.matching(NSPredicate(format: "label == 'Photo'"))
-        for _ in 0..<6 where firstHittable(photos) == nil {
-            app.scrollViews.firstMatch.swipeDown()
-        }
-        try XCTUnwrap(firstHittable(photos), "no photo in Weekend Hikers").tap()
+        try photoClearOfTheTabs().tap()
         XCTAssertTrue(element("media.viewer.photo").waitForExistence(timeout: 20))
         settle()
         shoot("photo")
