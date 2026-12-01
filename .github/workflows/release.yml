@@ -17,9 +17,12 @@ concurrency:
 jobs:
   testflight:
     name: Archive and upload
-    runs-on: macos-latest
+    # App Store Connect takes only apps built with the iOS 27 SDK from April 2027 (ITMS-90725). The xcode-27
+    # image ships Xcode 27.x; DEVELOPER_DIR pins the one we build with.
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       TEAM_ID: 624WUVM8B4
       BUNDLE_ID: io.github.geiserx.tgarchive
       APP_PROFILE_NAME: TG Archive App Store
@@ -121,6 +124,17 @@ jobs:
             -destination "generic/platform=iOS" \
             -archivePath "$RUNNER_TEMP/TGArchive.xcarchive" \
             | grep -E "error:|warning: .*\.swift|\*\* ARCHIVE"
+
+      # App Store Connect warns about an older SDK (ITMS-90725) but still accepts the upload, so check it here.
+      - name: Check the archive was built with the iOS 27 SDK or later
+        run: |
+          sdk=$(plutil -extract DTSDKName raw "$RUNNER_TEMP/TGArchive.xcarchive/Products/Applications/TGArchive.app/Info.plist")
+          major=$(printf '%s' "$sdk" | sed -E 's/^iphoneos([0-9]+).*/\1/')
+          echo "Built with $sdk"
+          if ! [[ "$major" =~ ^[0-9]+$ ]] || [ "$major" -lt 27 ]; then
+            echo "::error::The archive was built with $sdk; App Store Connect needs iphoneos27 or later"
+            exit 1
+          fi
 
       - name: Export the IPA
         run: |
