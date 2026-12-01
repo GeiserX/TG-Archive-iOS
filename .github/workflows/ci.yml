@@ -18,7 +18,8 @@ jobs:
     # App Store Connect takes only apps built with the iOS 27 SDK from April 2027 (ITMS-90725). The xcode-27
     # image ships Xcode 27.x; DEVELOPER_DIR pins the one we build with.
     runs-on: xcode-27
-    timeout-minutes: 60
+    # The xcode-27 image is slower than macos-latest was: a full run takes over an hour there.
+    timeout-minutes: 120
     # The test-count floors; raise them when a change adds tests. scripts/mini-test.sh reads them by name.
     # 256 = 248 unit tests plus 8 UI tests. 17 = 7 shared UI tests plus 10 iPad layout tests.
     env:
