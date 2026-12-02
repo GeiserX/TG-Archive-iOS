@@ -59,7 +59,10 @@ final class ViewerTests: DemoTestCase {
 
         let anchor = element("message.\(messageID)")
         XCTAssertTrue(anchor.waitForExistence(timeout: 20), "the thread did not open at message \(messageID)")
-        XCTAssertTrue(anchor.isHittable, "message \(messageID) is not on screen")
+        // The thread centres the hit in several passes after the row exists; a slow simulator checks mid-scroll.
+        let onScreen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: anchor)
+        XCTAssertEqual(XCTWaiter().wait(for: [onScreen], timeout: 10), .completed,
+                       "message \(messageID) is not on screen")
     }
 
     /// A wrong password is refused with the 401 sentence, and the sign-in check this suite relies on fails:
