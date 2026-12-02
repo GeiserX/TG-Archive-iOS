@@ -15,11 +15,15 @@ concurrency:
 jobs:
   test:
     name: Build and test
-    runs-on: macos-latest
-    timeout-minutes: 60
+    # App Store Connect takes only apps built with the iOS 27 SDK from April 2027 (ITMS-90725). The xcode-27
+    # image ships Xcode 27.x; DEVELOPER_DIR pins the one we build with.
+    runs-on: xcode-27
+    # The xcode-27 image is slower than macos-latest was: a full run takes over an hour there.
+    timeout-minutes: 120
     # The test-count floors; raise them when a change adds tests. scripts/mini-test.sh reads them by name.
     # 256 = 248 unit tests plus 8 UI tests. 17 = 7 shared UI tests plus 10 iPad layout tests.
     env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       MIN_TESTS_IPHONE: 256
       MIN_TESTS_IPAD: 17
     steps:

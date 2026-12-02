@@ -59,7 +59,12 @@ final class ViewerTests: DemoTestCase {
 
         let anchor = element("message.\(messageID)")
         XCTAssertTrue(anchor.waitForExistence(timeout: 20), "the thread did not open at message \(messageID)")
-        XCTAssertTrue(anchor.isHittable, "message \(messageID) is not on screen")
+        // The thread places the hit in several passes, and again when the pane changes size: on an iPad, iOS 27
+        // gives the search field its focus back once the hit opens, and the returning keyboard resizes the
+        // thread. On a slow CI simulator the second placement ended just past ten seconds.
+        let onScreen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: anchor)
+        XCTAssertEqual(XCTWaiter().wait(for: [onScreen], timeout: 20), .completed,
+                       "message \(messageID) is not on screen")
     }
 
     /// A wrong password is refused with the 401 sentence, and the sign-in check this suite relies on fails:
