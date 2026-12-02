@@ -59,9 +59,11 @@ final class ViewerTests: DemoTestCase {
 
         let anchor = element("message.\(messageID)")
         XCTAssertTrue(anchor.waitForExistence(timeout: 20), "the thread did not open at message \(messageID)")
-        // The thread centres the hit in several passes after the row exists; a slow simulator checks mid-scroll.
+        // The thread places the hit in several passes, and again when the pane changes size: on an iPad, iOS 27
+        // gives the search field its focus back once the hit opens, and the returning keyboard resizes the
+        // thread. On a slow CI simulator the second placement ended just past ten seconds.
         let onScreen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: anchor)
-        XCTAssertEqual(XCTWaiter().wait(for: [onScreen], timeout: 10), .completed,
+        XCTAssertEqual(XCTWaiter().wait(for: [onScreen], timeout: 20), .completed,
                        "message \(messageID) is not on screen")
     }
 
