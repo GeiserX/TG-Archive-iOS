@@ -59,6 +59,20 @@ xcodebuild test -project TGArchive.xcodeproj -scheme TGArchive \
 
 Releases: merge to `main`, wait for CI on that commit, then push a tag `vX.Y.Z` that matches `MARKETING_VERSION` in `project.yml`. [`release.yml`](.github/workflows/release.yml) archives, signs and uploads the build to TestFlight.
 
+## Support this project
+
+**Disclosure.** The links below are affiliate links: if you sign up through them, the maintainer earns a commission at no extra cost to you.
+
+- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): 20% off your first plan with code `ZETQINFOOMAB`, for a VPS to run your Telegram-Archive server.
+- [Railway](https://railway.com?referralCode=QfZlHJ): $20 of starter credit when you move to a paid plan, to host the archive server with no machine to look after.
+- [pCloud](https://partner.pcloud.com/r/159820): encrypted cloud storage for an off-site copy of your archive (up to 10 GB free).
+
+See every offer and more ways to support GeiserX at [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
+
+[CashPilot](https://github.com/GeiserX/CashPilot) is a self-hosted dashboard that runs passive-income apps on hardware you already have. What it earns depends on your country, ISP and hardware. Its sign-up links are referral links that also support these projects.
+
+A star on GitHub helps other people find the project. You can also back the work on [GitHub Sponsors](https://github.com/sponsors/geiserx), [Patreon](https://www.patreon.com/geiser) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
+
 ## License
 
 GPL-3.0-or-later with an App Store distribution permission; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Source: https://github.com/GeiserX/TG-Archive-iOS
