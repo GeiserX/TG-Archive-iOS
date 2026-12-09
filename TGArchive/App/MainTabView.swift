@@ -41,6 +41,8 @@ struct MainTabView: View {
     private var demoBanner: some View {
         HStack(spacing: 8) {
             Label { Text("demo.banner") } icon: { Image(systemName: "sparkles") }
+                // One element for VoiceOver and the tests: the sentence, not the decorative icon on its own.
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("demo.banner")
             Spacer(minLength: 8)
             Button {
@@ -54,6 +56,9 @@ struct MainTabView: View {
             .accessibilityIdentifier("demo.exit")
         }
         .font(.footnote)
+        // The banner sits on every screen. Past the first accessibility text size it grows no more, so on a small
+        // phone it never pushes the title and the chats off the screen.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 16)
         .padding(.leading, Self.windowControlsInset)
         .frame(maxWidth: .infinity)

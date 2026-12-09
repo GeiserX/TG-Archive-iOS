@@ -40,6 +40,44 @@ final class DemoBannerLayoutTests: DemoTestCase {
         assertBannerClear(on: "Settings")
     }
 
+    /// At the largest text size the banner stays a strip: the title and the chats keep the rest of a small screen.
+    func testDemoBannerStaysSmallAtTheLargestTextSize() throws {
+        XCUIDevice.shared.orientation = .portrait
+        // The connect screen at this size is too tall for the shared helper, so this test opens the demo itself:
+        // a first launch ends any session, the second one runs at the largest text size.
+        app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.signOutIfSignedIn()
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        if element("signin.changeServer").waitForExistence(timeout: 2) {
+            element("signin.changeServer").tap()
+        }
+        let demo = app.buttons["connect.demo"]
+        for _ in 0..<12 where !(demo.exists && demo.isHittable) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(demo.isHittable, "no Try the Demo button at the largest text size")
+        demo.tap()
+        XCTAssertTrue(element("demo.banner").waitForExistence(timeout: 10), "the demo is not labelled")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let window = app.windows.firstMatch.frame
+        let banner = bannerTextFrames().reduce(CGRect.null) { $0.union($1) }
+        XCTAssertLessThanOrEqual(banner.height, window.height * 0.2,
+                                 "at the largest text size the demo banner at \(banner) takes over the window \(window)")
+        XCTAssertTrue(elements(prefixed: "chat.row.").firstMatch.waitForExistence(timeout: 20), "no chat list")
+        assertBannerClear(on: "the chat list at the largest text size")
+    }
+
+    /// Every element the banner's sentence is made of. VoiceOver reads it as one, but a regression that splits
+    /// it again must still be measured whole, not by its icon alone.
+    private func bannerTextFrames() -> [CGRect] {
+        app.descendants(matching: .any).matching(identifier: "demo.banner").allElementsBoundByIndex
+            .filter(\.exists).map(\.frame)
+    }
+
     /// Fails when the banner's text or its Exit button overlaps a navigation bar on screen, or the title, the
     /// buttons and the search field inside it.
     private func assertBannerClear(on screen: String, needsBack: Bool = false,
@@ -53,9 +91,9 @@ final class DemoBannerLayoutTests: DemoTestCase {
         // Settings has an Exit Demo row of its own; the banner's button is the topmost one.
         let exit = app.descendants(matching: .any).matching(identifier: "demo.exit").allElementsBoundByIndex
             .filter(\.exists).map(\.frame).min { $0.minY < $1.minY }
-        let label = element("demo.banner")
-        XCTAssertTrue(label.exists && exit != nil, "the demo banner is gone on \(screen)", file: file, line: line)
-        let banner = [label.frame] + (exit.map { [$0] } ?? [])
+        let label = bannerTextFrames()
+        XCTAssertTrue(!label.isEmpty && exit != nil, "the demo banner is gone on \(screen)", file: file, line: line)
+        let banner = label + (exit.map { [$0] } ?? [])
 
         var targets: [(String, CGRect)] = []
         let bars = app.navigationBars.allElementsBoundByIndex.filter { $0.exists && overlaps($0.frame, window) }
@@ -71,6 +109,10 @@ final class DemoBannerLayoutTests: DemoTestCase {
         }
         for field in app.searchFields.allElementsBoundByIndex where field.exists {
             targets.append(("search field", field.frame))
+        }
+        // On an iPad the tabs sit at the top, right under the banner.
+        for index in 0..<3 where tab(index).exists {
+            targets.append(("tab \"\(tab(index).label)\"", tab(index).frame))
         }
         if needsBack {
             let back = app.navigationBars.firstMatch.buttons.element(boundBy: 0)
