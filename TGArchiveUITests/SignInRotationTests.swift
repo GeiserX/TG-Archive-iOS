@@ -64,13 +64,13 @@ final class SignInRotationTests: DemoTestCase {
         let before = field.frame
         let top = app.navigationBars.firstMatch.frame.maxY, bottom = app.keyboards.firstMatch.frame.minY
         let origin = app.collectionViews.firstMatch.coordinate(withNormalizedOffset: .zero)
-        // Drag slowly in the form's left margin, outside every row: a drag that starts on a text field moves its
-        // cursor instead. The form may sit at either end of its scroll range, so drag one way and, if it does not
-        // move, the other.
+        // Drag slowly in the row's leading padding, just left of the text: a drag that starts on a text field
+        // moves its cursor instead, and in landscape the screen-edge margin does not scroll the form. The form
+        // may sit at either end of its scroll range, so drag one way and, if it does not move, the other.
         var dragged = before
         let middle = (top + bottom) / 2
         for distance in [40.0, -40.0] {
-            let start = origin.withOffset(CGVector(dx: 6, dy: middle - distance / 2))
+            let start = origin.withOffset(CGVector(dx: before.minX - 8, dy: middle - distance / 2))
             start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
                         withVelocity: .slow, thenHoldForDuration: 0.3)
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
