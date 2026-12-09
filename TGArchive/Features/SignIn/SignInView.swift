@@ -15,6 +15,20 @@ struct SignInView: View {
 
     private enum Field: Hashable { case username, password, token }
 
+    /// The space the form's scroll view gives its content, in whole points: its size and the bottom inset the
+    /// keyboard adds.
+    private struct FormViewport: Equatable {
+        let width: Int
+        let height: Int
+        let bottomInset: Int
+
+        init(_ geometry: ScrollGeometry) {
+            width = Int(geometry.containerSize.width.rounded())
+            height = Int(geometry.containerSize.height.rounded())
+            bottomInset = Int(geometry.contentInsets.bottom.rounded())
+        }
+    }
+
     init(server: ServerAddress, prefilledToken: String?, reason: EndReason?, username: String?,
          onChangeServer: @escaping () -> Void) {
         self.server = server
@@ -62,20 +76,12 @@ struct SignInView: View {
         } else {
             ScrollViewReader { proxy in
                 form
-                    .task(id: focus) {
+                    // A turn can leave the focused field behind the landscape keyboard. The form's own scroll view
+                    // reports its new size and keyboard inset once it has applied them, so the field is centred
+                    // then. The scroll offset is not part of the key: a scroll by hand never moves the form back.
+                    .onScrollGeometryChange(for: FormViewport.self) { FormViewport($0) } action: { _, _ in
                         guard let focus else { return }
-                        // A turn can leave the focused field behind the landscape keyboard. A scroll made a fixed
-                        // time after the turn can land before the keyboard and the form settle, so each time the
-                        // keyboard's frame changes the field is centred, a few times over the next second.
-                        let changes = NotificationCenter.default.notifications(
-                            named: UIResponder.keyboardDidChangeFrameNotification)
-                        for await _ in changes {
-                            for _ in 0..<6 {
-                                proxy.scrollTo(focus, anchor: .center)
-                                try? await Task.sleep(for: .milliseconds(150))
-                                if Task.isCancelled { return }
-                            }
-                        }
+                        proxy.scrollTo(focus, anchor: .center)
                     }
             }
         }
