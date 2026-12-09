@@ -60,7 +60,20 @@ struct SignInView: View {
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { formSize = $0 }
             }
         } else {
-            form
+            ScrollViewReader { proxy in
+                form
+                    .task(id: focus) {
+                        guard let focus else { return }
+                        // A turn can leave the focused field behind the landscape keyboard. A scroll made a fixed
+                        // time after the turn can land before the keyboard settles, so the field is centred each
+                        // time the keyboard's frame settles.
+                        let changes = NotificationCenter.default.notifications(
+                            named: UIResponder.keyboardDidChangeFrameNotification)
+                        for await _ in changes {
+                            proxy.scrollTo(focus, anchor: .center)
+                        }
+                    }
+            }
         }
     }
 
@@ -155,6 +168,7 @@ struct SignInView: View {
                 .focused($focus, equals: .username)
                 .onSubmit { focus = .password }
                 .accessibilityIdentifier("signin.username")
+                .id(Field.username)
 
                 SecureField(text: $model.password, prompt: Text("signin.password")) {
                     Text("signin.password")
@@ -164,6 +178,7 @@ struct SignInView: View {
                 .focused($focus, equals: .password)
                 .onSubmit(submit)
                 .accessibilityIdentifier("signin.password")
+                .id(Field.password)
             }
         case .shareLink:
             Section {
