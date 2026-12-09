@@ -65,12 +65,16 @@ struct SignInView: View {
                     .task(id: focus) {
                         guard let focus else { return }
                         // A turn can leave the focused field behind the landscape keyboard. A scroll made a fixed
-                        // time after the turn can land before the keyboard settles, so the field is centred each
-                        // time the keyboard's frame settles.
+                        // time after the turn can land before the keyboard and the form settle, so each time the
+                        // keyboard's frame changes the field is centred, a few times over the next second.
                         let changes = NotificationCenter.default.notifications(
                             named: UIResponder.keyboardDidChangeFrameNotification)
                         for await _ in changes {
-                            proxy.scrollTo(focus, anchor: .center)
+                            for _ in 0..<6 {
+                                proxy.scrollTo(focus, anchor: .center)
+                                try? await Task.sleep(for: .milliseconds(150))
+                                if Task.isCancelled { return }
+                            }
                         }
                     }
             }
