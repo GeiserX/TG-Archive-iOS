@@ -1,0 +1,93 @@
+import XCTest
+
+/// The demo banner takes its own row above the screens. It never covers a navigation bar, its title, its
+/// search field or the Back button, and a plain tap on Back reaches Back, not the banner.
+final class DemoBannerLayoutTests: DemoTestCase {
+    func testDemoBannerLeavesTheNavigationBarsClear() throws {
+        XCUIDevice.shared.orientation = .portrait
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        startDemo()
+
+        // The chat list with its large title and its search field.
+        XCTAssertTrue(elements(prefixed: "chat.row.").firstMatch.waitForExistence(timeout: 20), "no chat list")
+        assertBannerClear(on: "the chat list")
+        let listSearch = app.searchFields.firstMatch
+        XCTAssertTrue(listSearch.waitForExistence(timeout: 10), "the chat list has no search field")
+        listSearch.tap()
+        assertBannerClear(on: "the chat list while searching")
+        for name in ["Cancel", "Close"] where app.buttons[name].exists {
+            app.buttons[name].firstMatch.tap()
+            break
+        }
+
+        // A chat pushed over the list, with its title and Back, upright and turned.
+        openChat(titled: "Weekend Hikers")
+        assertBannerClear(on: "a chat", needsBack: !isPad)
+        rotate(to: .landscapeLeft)
+        assertBannerClear(on: "a chat in landscape", needsBack: !isPad)
+        rotate(to: .portrait)
+        assertBannerClear(on: "a chat back in portrait", needsBack: !isPad)
+
+        // A plain tap on Back, not an edge swipe, returns to the list.
+        goBack()
+        assertBannerClear(on: "the chat list after Back")
+
+        tab(1).tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10), "no search field")
+        assertBannerClear(on: "the Search tab")
+        tab(2).tap()
+        XCTAssertTrue(element("settings.server").waitForExistence(timeout: 10), "no Settings screen")
+        assertBannerClear(on: "Settings")
+    }
+
+    /// Fails when the banner's text or its Exit button overlaps a navigation bar on screen, or the title, the
+    /// buttons and the search field inside it.
+    private func assertBannerClear(on screen: String, needsBack: Bool = false,
+                                   file: StaticString = #filePath, line: UInt = #line) {
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = screen
+        shot.lifetime = .keepAlways
+        add(shot)
+        let window = app.windows.firstMatch.frame
+        // Settings has an Exit Demo row of its own; the banner's button is the topmost one.
+        let exit = app.descendants(matching: .any).matching(identifier: "demo.exit").allElementsBoundByIndex
+            .filter(\.exists).map(\.frame).min { $0.minY < $1.minY }
+        let label = element("demo.banner")
+        XCTAssertTrue(label.exists && exit != nil, "the demo banner is gone on \(screen)", file: file, line: line)
+        let banner = [label.frame] + (exit.map { [$0] } ?? [])
+
+        var targets: [(String, CGRect)] = []
+        let bars = app.navigationBars.allElementsBoundByIndex.filter { $0.exists && overlaps($0.frame, window) }
+        XCTAssertFalse(bars.isEmpty, "no navigation bar on \(screen)", file: file, line: line)
+        for bar in bars {
+            targets.append(("navigation bar \(bar.identifier)", bar.frame))
+            for button in bar.buttons.allElementsBoundByIndex where button.exists {
+                targets.append(("button \"\(button.label)\"", button.frame))
+            }
+            for text in bar.staticTexts.allElementsBoundByIndex where text.exists {
+                targets.append(("title \"\(text.label)\"", text.frame))
+            }
+        }
+        for field in app.searchFields.allElementsBoundByIndex where field.exists {
+            targets.append(("search field", field.frame))
+        }
+        if needsBack {
+            let back = app.navigationBars.firstMatch.buttons.element(boundBy: 0)
+            XCTAssertTrue(back.exists && back.isHittable, "no Back button on \(screen)", file: file, line: line)
+        }
+        for (name, frame) in targets where overlaps(frame, window) {
+            for part in banner {
+                XCTAssertFalse(overlaps(part, frame),
+                               "on \(screen) the demo banner at \(part) covers the \(name) at \(frame)",
+                               file: file, line: line)
+            }
+        }
+    }
+
+    /// True when the two frames share an area, not just an edge.
+    private func overlaps(_ a: CGRect, _ b: CGRect) -> Bool {
+        let shared = a.intersection(b)
+        return !shared.isNull && shared.width > 0.5 && shared.height > 0.5
+    }
+}
