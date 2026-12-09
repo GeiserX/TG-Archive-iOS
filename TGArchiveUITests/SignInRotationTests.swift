@@ -64,17 +64,20 @@ final class SignInRotationTests: DemoTestCase {
         let before = field.frame
         let top = app.navigationBars.firstMatch.frame.maxY, bottom = app.keyboards.firstMatch.frame.minY
         let origin = app.collectionViews.firstMatch.coordinate(withNormalizedOffset: .zero)
-        // Drag in the strips above and below the field. The form may sit at either end of its scroll range, so
-        // drag one way and, if it does not move, the other.
+        // Drag slowly in the form's left margin, outside every row: a drag that starts on a text field moves its
+        // cursor instead. The form may sit at either end of its scroll range, so drag one way and, if it does not
+        // move, the other.
         var dragged = before
-        for (from, distance) in [((top + before.minY) / 2, 40.0), ((before.maxY + bottom) / 2, -40.0)] {
-            let start = origin.withOffset(CGVector(dx: before.midX, dy: from))
-            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)))
+        let middle = (top + bottom) / 2
+        for distance in [40.0, -40.0] {
+            let start = origin.withOffset(CGVector(dx: 6, dy: middle - distance / 2))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
+                        withVelocity: .slow, thenHoldForDuration: 0.3)
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             dragged = field.frame
             if abs(dragged.minY - before.minY) > 10 { break }
         }
-        XCTAssertGreaterThan(abs(dragged.minY - before.minY), 10, "the drag did not move the form",
+        XCTAssertGreaterThan(abs(dragged.minY - before.minY), 10, "the drag did not move the form, or the form moved straight back",
                              file: file, line: line)
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         XCTAssertEqual(field.frame.minY, dragged.minY, accuracy: 2,
