@@ -21,12 +21,12 @@ jobs:
     # The xcode-27 image is slower than macos-latest was: a full run takes over an hour there.
     timeout-minutes: 120
     # The test-count floors; raise them when a change adds tests. scripts/mini-test.sh reads them by name.
-    # 261 = 251 unit tests plus 10 iPhone UI tests, two of them the iPhone-only sign-in rotation tests.
-    # 17 = 7 shared UI tests plus 10 iPad layout tests.
+    # 263 = 251 unit tests plus 12 iPhone UI tests, two of them the iPhone-only sign-in rotation tests.
+    # 19 = 9 shared UI tests plus 10 iPad layout tests.
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      MIN_TESTS_IPHONE: 261
-      MIN_TESTS_IPAD: 17
+      MIN_TESTS_IPHONE: 263
+      MIN_TESTS_IPAD: 19
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
