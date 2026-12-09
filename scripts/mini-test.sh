@@ -21,11 +21,13 @@ MINI_HOST=${MINI_HOST:?set MINI_HOST to the ssh destination of the build Mac}
 MINI_ROOT=${MINI_ROOT:-tg-archive-ios-build}
 MINI_LANE=${MINI_LANE:-$(basename "$PWD")}
 MINI_DEVICE=${MINI_DEVICE:-iphone}
-# The same tests as each CI pass: the iPad layout tests only on an iPad, the store screenshots apart.
+# The same tests as each CI pass: the iPad layout tests only on an iPad, the iPhone sign-in rotation tests only on
+# an iPhone, the store screenshots apart.
 case "$MINI_DEVICE" in
     iphone) floor_name=MIN_TESTS_IPHONE; selection="-skip-testing:TGArchiveUITests/SplitLayoutTests" ;;
     ipad-11) floor_name=MIN_TESTS_IPAD
-             selection="-only-testing:TGArchiveUITests -skip-testing:TGArchiveUITests/StoreScreenshotTests" ;;
+             selection="-only-testing:TGArchiveUITests -skip-testing:TGArchiveUITests/StoreScreenshotTests"
+             selection+=" -skip-testing:TGArchiveUITests/SignInRotationTests" ;;
     ipad-13) floor_name=""; selection="-only-testing:TGArchiveUITests/StoreScreenshotTests" ;;
     *) echo "MINI_DEVICE must be iphone, ipad-11 or ipad-13" >&2; exit 2 ;;
 esac
