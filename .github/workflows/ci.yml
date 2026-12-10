@@ -78,6 +78,7 @@ jobs:
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
       - name: Build for testing
+        id: build
         run: |
           set -o pipefail
           mkdir -p build
@@ -103,7 +104,9 @@ jobs:
             | tee build/test-unit.log \
             | grep -E "error:|Test .*(passed|failed) after|\*\* TEST"
 
+      # The UI tests run even when a unit test failed, so one run reports both.
       - name: Run the UI tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           TEST_RUNNER_TGARCHIVE_DEMO_URL: http://127.0.0.1:8000
           TEST_RUNNER_TGARCHIVE_SCREENSHOT_DIR: ${{ github.workspace }}/build/screenshots
@@ -118,7 +121,9 @@ jobs:
             | tee build/test.log \
             | grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
 
+      # Also after a failed test step, so the retried tests of a red run are listed too.
       - name: Gate on the test count
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: scripts/gate-test-results.sh "$MIN_TESTS_IPHONE" build/results-unit.xcresult build/results.xcresult
 
       - name: Check the store screenshots
@@ -195,6 +200,7 @@ jobs:
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
       - name: Build for testing
+        id: build
         run: |
           set -o pipefail
           mkdir -p build
@@ -222,10 +228,12 @@ jobs:
           xcrun simctl shutdown "${{ steps.sim.outputs.udid }}"
 
       - name: Gate on the iPad test count
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: scripts/gate-test-results.sh "$MIN_TESTS_IPAD" build/results-ipad.xcresult
 
       # App Store Connect asks a universal app for 13-inch iPad screenshots (2064 x 2752).
       - name: Take the iPad store screenshots
+        id: shots
         env:
           TEST_RUNNER_TGARCHIVE_DEMO_URL: http://127.0.0.1:8000
           TEST_RUNNER_TGARCHIVE_SCREENSHOT_DIR: ${{ github.workspace }}/build/screenshots-ipad
@@ -247,6 +255,7 @@ jobs:
           xcrun simctl shutdown "$udid"
 
       - name: Check the iPad store screenshots
+        if: ${{ !cancelled() && steps.shots.outcome != 'skipped' }}
         run: |
           scripts/gate-test-results.sh 1 build/results-ipad-screenshots.xcresult
           scripts/check-ipad-store-screenshots.sh build/results-ipad-screenshots.xcresult build/screenshots-ipad
@@ -273,5 +282,14 @@ jobs:
           IPHONE: ${{ needs.iphone.result }}
           IPAD: ${{ needs.ipad.result }}
         run: |
+          both_passed() { [[ "$1" == success && "$2" == success ]]; }
+          # Negative controls first: the check must fail whenever either pass did not succeed.
+          both_passed success success || { echo "self-test: success, success must pass" >&2; exit 2; }
+          for other in failure cancelled skipped; do
+            if both_passed success "$other" || both_passed "$other" success; then
+              echo "self-test: $other must fail the check" >&2
+              exit 2
+            fi
+          done
           echo "iPhone: $IPHONE, iPad: $IPAD"
-          [[ "$IPHONE" == success && "$IPAD" == success ]]
+          both_passed "$IPHONE" "$IPAD"

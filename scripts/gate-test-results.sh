@@ -33,8 +33,11 @@ def retried(node, found):
             retried(child, found)
 
 total = failed = skipped = 0
-flaky = []
+flaky, missing = [], []
 for bundle in bundles:
+    if not os.path.isdir(bundle):
+        missing.append(bundle)
+        continue
     s = results("summary", bundle)
     total += s.get("totalTestCount", 0)
     failed += s.get("failedTests", 0)
@@ -42,6 +45,8 @@ for bundle in bundles:
     for node in results("tests", bundle).get("testNodes", []):
         retried(node, flaky)
 
+for bundle in missing:
+    print(f"no result bundle at {bundle}: its test step did not run")
 print(f"totalTestCount={total} failedTests={failed} skippedTests={skipped} (floor {floor})")
 lines = [f"- `{name}`: {result} after a retry. First run: {why or 'no message'}" for name, result, why in flaky]
 print(f"{len(flaky)} test(s) needed a retry")
@@ -54,5 +59,5 @@ if summary:
         f.write(f"### {os.environ.get('GITHUB_JOB', 'Tests')}: {total} tests, {failed} failed, "
                 f"{skipped} skipped, {len(flaky)} retried\n\n")
         f.write("\n".join(lines) + "\n\n" if lines else "No test needed a retry.\n\n")
-sys.exit(0 if total >= floor and failed == 0 and skipped == 0 else 1)
+sys.exit(0 if total >= floor and failed == 0 and skipped == 0 and not missing else 1)
 PY
