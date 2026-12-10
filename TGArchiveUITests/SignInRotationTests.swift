@@ -8,6 +8,13 @@ final class SignInRotationTests: DemoTestCase {
     /// to portrait after each one.
     private let turns = 12
 
+    /// A turn that takes longer than this means the simulator stalled. The system keyboard drops an app that does
+    /// not answer within 5 s. On a CI runner, normal turns took 3 to 10 s with the test's own 2.5 s wait, and the
+    /// stalled one took 23 s.
+    private let stalledTurn: TimeInterval = 15
+
+    private static let focusLost = "the field lost the keyboard focus"
+
     override func setUpWithError() throws {
         try super.setUpWithError()
         XCUIDevice.shared.orientation = .portrait
@@ -46,8 +53,8 @@ final class SignInRotationTests: DemoTestCase {
         for turn in 1...turns {
             let side: UIDeviceOrientation = turn.isMultiple(of: 2) ? .landscapeRight : .landscapeLeft
             for orientation in [side, .portrait] {
-                rotate(to: orientation, file: file, line: line)
-                if let problem = coverage(of: field) {
+                if let problem = self.turn(to: orientation, named: "Turn \(turn) \(name(of: orientation))", field,
+                                           file: file, line: line) {
                     covered.append("turn \(turn) \(name(of: orientation)): \(problem)")
                 }
             }
@@ -59,8 +66,8 @@ final class SignInRotationTests: DemoTestCase {
     /// With the keyboard up in landscape, drags the form by hand and fails if the form moves the field back on
     /// its own: the form centres the field only when its own size or keyboard space changes.
     private func checkHandScrollStays(_ field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        rotate(to: .landscapeLeft, file: file, line: line)
-        XCTAssertNil(coverage(of: field), "the field was hidden before the drag", file: file, line: line)
+        XCTAssertNil(turn(to: .landscapeLeft, named: "The turn before the drag", field, file: file, line: line),
+                     "the field was hidden before the drag", file: file, line: line)
         let before = field.frame
         let top = app.navigationBars.firstMatch.frame.maxY, bottom = app.keyboards.firstMatch.frame.minY
         let origin = app.collectionViews.firstMatch.coordinate(withNormalizedOffset: .zero)
@@ -84,6 +91,22 @@ final class SignInRotationTests: DemoTestCase {
                        "the form moved the field from \(dragged) to \(field.frame) after a drag by hand",
                        file: file, line: line)
         XCTAssertTrue(app.keyboards.firstMatch.exists, "the drag closed the keyboard", file: file, line: line)
+    }
+
+    /// Turns the device and returns why the field is hidden afterwards, or nil when it is fully visible. One case
+    /// gets a second check: the field lost focus right after a turn that took longer than `stalledTurn`. A CI
+    /// runner once stalled a turn for 23 s, and the system keyboard then dropped the app's keyboard session. The
+    /// test notes the stall, taps the field and checks it again.
+    private func turn(to orientation: UIDeviceOrientation, named label: String, _ field: XCUIElement,
+                      file: StaticString, line: UInt) -> String? {
+        let start = Date()
+        rotate(to: orientation, file: file, line: line)
+        let seconds = Date().timeIntervalSince(start)
+        let problem = coverage(of: field)
+        guard problem == Self.focusLost, seconds > stalledTurn else { return problem }
+        let note = "\(label) stalled for \(Int(seconds)) s and the field lost focus; tapping it again"
+        XCTContext.runActivity(named: note) { _ in field.tap() }
+        return coverage(of: field)
     }
 
     private func name(of orientation: UIDeviceOrientation) -> String {
@@ -119,7 +142,7 @@ final class SignInRotationTests: DemoTestCase {
         let bar = app.navigationBars.firstMatch
         let frame = field.frame
         if !(field.value(forKey: "hasKeyboardFocus") as? Bool ?? false) {
-            return "the field lost the keyboard focus"
+            return Self.focusLost
         } else if !keyboard.exists {
             return "the keyboard closed"
         } else if frame.isEmpty || !window.contains(frame) {

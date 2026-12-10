@@ -11,7 +11,6 @@ struct SignInView: View {
     @FocusState private var focus: Field?
     @State private var formSize: CGSize?
     @State private var formViewportSize: CGSize?
-    @State private var turning = false
     @ScaledMetric(relativeTo: .body) private var fullFormHeight: CGFloat = 480
 
     private enum Field: Hashable { case username, password, token }
@@ -80,18 +79,9 @@ struct SignInView: View {
                     // A turn can leave the focused field behind the landscape keyboard. The form's own scroll view
                     // reports its new size and keyboard inset once it has applied them, so the field is centred
                     // then. The scroll offset is not part of the key: a scroll by hand never moves the form back.
-                    // A scroll while the turn still animates can stall that animation, and the system keyboard
-                    // then drops the field, so during a turn the field is centred when the turn ends.
                     .onScrollGeometryChange(for: FormViewport.self) { FormViewport($0) } action: { _, _ in
-                        guard !turning, let focus else { return }
+                        guard let focus else { return }
                         proxy.scrollTo(focus, anchor: .center)
-                    }
-                    .background {
-                        TurnObserver { turning = true } ended: {
-                            turning = false
-                            guard let focus else { return }
-                            proxy.scrollTo(focus, anchor: .center)
-                        }
                     }
             }
         }
@@ -231,30 +221,6 @@ struct SignInView: View {
         focus = nil
         Task { @MainActor in
             await model.submit(using: store)
-        }
-    }
-}
-
-/// Reports when the window starts to turn and when the turn's animation has finished.
-private struct TurnObserver: UIViewControllerRepresentable {
-    var began: () -> Void
-    var ended: () -> Void
-
-    func makeUIViewController(context: Context) -> Controller { Controller() }
-
-    func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.began = began
-        controller.ended = ended
-    }
-
-    final class Controller: UIViewController {
-        var began: () -> Void = {}
-        var ended: () -> Void = {}
-
-        override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
-            super.viewWillTransition(to: size, with: coordinator)
-            began()
-            coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.ended() }
         }
     }
 }
