@@ -37,6 +37,12 @@ scripts/check-required-reason-apis.sh --self-test && scripts/check-required-reas
   demo server's photos) into the archive bundled for "Try the Demo"; rerun it after a fixture capture.
 - CI (`.github/workflows/ci.yml`) runs the unit and UI tests, a test-count gate, the Required Reason API
   check and a Release build. When you add tests, raise the count in the gate.
+- CI runs the iPhone and iPad passes as two jobs. The required "Build and test" check passes only when
+  both pass, and "Re-run failed jobs" reruns only the failed pass.
+- A UI test that fails in CI gets exactly one retry. A test that fails twice fails the job.
+  `scripts/gate-test-results.sh` lists every retried test in the job summary and as a warning, so read
+  them. Unit tests get no retry. A red run after the retry is a real failure: investigate it, never
+  rerun it away. Only a runner failure, such as "lost communication with the server", may be rerun.
 
 ## How changes land
 
