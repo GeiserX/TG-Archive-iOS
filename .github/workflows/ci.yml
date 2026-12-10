@@ -21,10 +21,11 @@ jobs:
     # The xcode-27 image is slower than macos-latest was: a full run takes over an hour there.
     timeout-minutes: 120
     # The test-count floors; raise them when a change adds tests. scripts/mini-test.sh reads them by name.
-    # 258 = 248 unit tests plus 10 UI tests. 19 = 9 shared UI tests plus 10 iPad layout tests.
+    # 263 = 251 unit tests plus 12 iPhone UI tests, two of them the iPhone-only sign-in rotation tests.
+    # 19 = 9 shared UI tests plus 10 iPad layout tests.
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      MIN_TESTS_IPHONE: 258
+      MIN_TESTS_IPHONE: 263
       MIN_TESTS_IPAD: 19
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,7 +119,7 @@ jobs:
           retention-days: 30
 
       # The app is universal, so the UI tests run again on the narrowest iPad that shows the list beside the
-      # chat, with the iPad layout tests, from the same build.
+      # chat, with the iPad layout tests, from the same build. The sign-in rotation tests check the iPhone form.
       - name: Run the UI tests on an 11-inch iPad
         env:
           TEST_RUNNER_TGARCHIVE_DEMO_URL: http://127.0.0.1:8000
@@ -132,6 +133,7 @@ jobs:
             -project TGArchive.xcodeproj -scheme TGArchive \
             -destination "platform=iOS Simulator,id=$udid" \
             -only-testing:TGArchiveUITests -skip-testing:TGArchiveUITests/StoreScreenshotTests \
+            -skip-testing:TGArchiveUITests/SignInRotationTests \
             -derivedDataPath build/dd -resultBundlePath build/results-ipad.xcresult \
             -parallel-testing-enabled NO \
             | tee build/test-ipad.log \

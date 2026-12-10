@@ -15,6 +15,20 @@ struct SignInView: View {
 
     private enum Field: Hashable { case username, password, token }
 
+    /// The space the form's scroll view gives its content, in whole points: its size and the bottom inset the
+    /// keyboard adds.
+    private struct FormViewport: Equatable {
+        let width: Int
+        let height: Int
+        let bottomInset: Int
+
+        init(_ geometry: ScrollGeometry) {
+            width = Int(geometry.containerSize.width.rounded())
+            height = Int(geometry.containerSize.height.rounded())
+            bottomInset = Int(geometry.contentInsets.bottom.rounded())
+        }
+    }
+
     init(server: ServerAddress, prefilledToken: String?, reason: EndReason?, username: String?,
          onChangeServer: @escaping () -> Void) {
         self.server = server
@@ -60,7 +74,16 @@ struct SignInView: View {
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { formSize = $0 }
             }
         } else {
-            form
+            ScrollViewReader { proxy in
+                form
+                    // A turn can leave the focused field behind the landscape keyboard. The form's own scroll view
+                    // reports its new size and keyboard inset once it has applied them, so the field is centred
+                    // then. The scroll offset is not part of the key: a scroll by hand never moves the form back.
+                    .onScrollGeometryChange(for: FormViewport.self) { FormViewport($0) } action: { _, _ in
+                        guard let focus else { return }
+                        proxy.scrollTo(focus, anchor: .center)
+                    }
+            }
         }
     }
 
@@ -155,6 +178,7 @@ struct SignInView: View {
                 .focused($focus, equals: .username)
                 .onSubmit { focus = .password }
                 .accessibilityIdentifier("signin.username")
+                .id(Field.username)
 
                 SecureField(text: $model.password, prompt: Text("signin.password")) {
                     Text("signin.password")
@@ -164,6 +188,7 @@ struct SignInView: View {
                 .focused($focus, equals: .password)
                 .onSubmit(submit)
                 .accessibilityIdentifier("signin.password")
+                .id(Field.password)
             }
         case .shareLink:
             Section {

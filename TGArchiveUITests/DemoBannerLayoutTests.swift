@@ -13,11 +13,15 @@ final class DemoBannerLayoutTests: DemoTestCase {
         assertBannerClear(on: "the chat list")
         let listSearch = app.searchFields.firstMatch
         XCTAssertTrue(listSearch.waitForExistence(timeout: 10), "the chat list has no search field")
-        listSearch.tap()
-        assertBannerClear(on: "the chat list while searching")
-        for name in ["Cancel", "Close"] where app.buttons[name].exists {
-            app.buttons[name].firstMatch.tap()
-            break
+        // Searching reshapes the iPhone navigation bar. The iPad sidebar keeps its field in place, and with no
+        // Cancel there the keyboard stays up and can swallow the next row tap, so the iPad skips this step.
+        if !isPad {
+            listSearch.tap()
+            assertBannerClear(on: "the chat list while searching")
+            for name in ["Cancel", "Close"] where app.buttons[name].exists {
+                app.buttons[name].firstMatch.tap()
+                break
+            }
         }
 
         // A chat pushed over the list, with its title and Back, upright and turned.

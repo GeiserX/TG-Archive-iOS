@@ -289,7 +289,9 @@ final class ThreadLayout {
 
     func measure(_ newSize: CGSize, keeping target: @autoclosure () -> Int?) {
         if laidOutSize == nil { laidOutSize = newSize }
-        if newSize == laidOutSize && !needsPlacement {
+        // The same tolerance as `settle`: a size within a point of the laid-out one keeps the scroll view, so it
+        // must not place a message saved before the resize. A placement a rebuild started still finishes.
+        if let laidOutSize, !newSize.differs(from: laidOutSize), !needsPlacement {
             keptID = nil
         } else if size != .zero, newSize.differs(from: size), keptID == nil {
             keptID = target()

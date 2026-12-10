@@ -62,4 +62,48 @@ struct ThreadLayoutTests {
         #expect(layout.scrollViewID == 0)
         #expect(layout.keptID == nil)
     }
+
+    /// A resize that ends within a point of the laid-out size keeps the scroll view, so it must not place the
+    /// message saved when the resize began: the thread would jump from the message on screen to that one.
+    @Test func resizeEndingWithinAPointDiscardsTheTargetWithoutARebuild() async {
+        let layout = ThreadLayout()
+        layout.measure(CGSize(width: 480, height: 760), keeping: nil)
+        layout.measure(CGSize(width: 760, height: 480), keeping: 42)
+        #expect(layout.keptID == 42)
+
+        layout.measure(CGSize(width: 480.5, height: 759.6), keeping: 99)
+        var placed: [Int] = []
+        await layout.settle { placed.append($0) }
+        #expect(placed.isEmpty)
+        #expect(layout.scrollViewID == 0)
+        #expect(layout.keptID == nil)
+    }
+
+    /// One point apart is still the same size, for the rebuild and for the saved message alike.
+    @Test func resizeEndingExactlyAPointAwayNeitherRebuildsNorPlaces() async {
+        let layout = ThreadLayout()
+        layout.measure(CGSize(width: 480, height: 760), keeping: nil)
+        layout.measure(CGSize(width: 760, height: 480), keeping: 42)
+
+        layout.measure(CGSize(width: 481, height: 759), keeping: 99)
+        var placed: [Int] = []
+        await layout.settle { placed.append($0) }
+        #expect(placed.isEmpty)
+        #expect(layout.scrollViewID == 0)
+        #expect(layout.keptID == nil)
+    }
+
+    /// Past a point the thread gets a new scroll view and centres the message it saved.
+    @Test func resizeEndingMoreThanAPointAwayRebuildsAndPlacesTheTarget() async {
+        let layout = ThreadLayout()
+        layout.measure(CGSize(width: 480, height: 760), keeping: nil)
+        layout.measure(CGSize(width: 760, height: 480), keeping: 42)
+
+        layout.measure(CGSize(width: 481.5, height: 760), keeping: 99)
+        var placed: [Int] = []
+        await layout.settle { placed.append($0) }
+        #expect(placed == [42])
+        #expect(layout.scrollViewID == 1)
+        #expect(layout.keptID == nil)
+    }
 }
