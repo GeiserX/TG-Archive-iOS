@@ -206,6 +206,9 @@ struct SignInView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .lineLimit(1...4)
+                // Without it, a paste after a turn could size the field's row for the whole unwrapped token, and
+                // centring that tall row put the field behind the navigation bar.
+                .fixedSize(horizontal: false, vertical: true)
                 .focused($focus, equals: .token)
                 .onGeometryChange(for: Int.self) { Int($0.size.height.rounded()) } action: { tokenHeight = $0 }
                 .accessibilityIdentifier("signin.token")
