@@ -385,7 +385,11 @@
     "forward_from_id": null,
     "edit_date": null,
     "edit_hide": null,
-    "raw_data": {},
+    "raw_data": {
+      "sticker": {
+        "emoji": "🍊"
+      }
+    },
     "created_at": "2026-10-07T14:00:01.313254",
     "is_outgoing": 0,
     "is_pinned": 0,
@@ -1067,7 +1071,38 @@
     "forward_from_id": null,
     "edit_date": null,
     "edit_hide": null,
-    "raw_data": {},
+    "raw_data": {
+      "poll": {
+        "question": "Picnic spot for Sunday?",
+        "answers": [
+          {
+            "text": "By the pond",
+            "option": "MA=="
+          },
+          {
+            "text": "Under the big oak",
+            "option": "MQ=="
+          }
+        ],
+        "closed": false,
+        "public_voters": true,
+        "multiple_choice": false,
+        "quiz": false,
+        "results": {
+          "total_voters": 2,
+          "results": [
+            {
+              "option": "MA==",
+              "voters": 1
+            },
+            {
+              "option": "MQ==",
+              "voters": 1
+            }
+          ]
+        }
+      }
+    },
     "created_at": "2026-10-07T14:00:01.305052",
     "is_outgoing": 0,
     "is_pinned": 0,
@@ -1076,20 +1111,7 @@
     "first_name": "Juniper",
     "last_name": "Vale",
     "username": "juniper_vale",
-    "media": {
-      "id": "911_poll",
-      "type": "poll",
-      "file_path": "7100001/2039764560.bin",
-      "file_name": "2039764560.bin",
-      "file_size": 0,
-      "mime_type": null,
-      "width": null,
-      "height": null,
-      "duration": null,
-      "skip_reason": null,
-      "downloaded": true,
-      "url": null
-    },
+    "media": null,
     "snapshots": {},
     "version_count": 0,
     "reactions": [],
@@ -1112,7 +1134,13 @@
     "forward_from_id": null,
     "edit_date": null,
     "edit_hide": null,
-    "raw_data": {},
+    "raw_data": {
+      "geo": {
+        "lat": 40.42213,
+        "long": -3.69871,
+        "accuracy_radius": 20
+      }
+    },
     "created_at": "2026-10-07T14:00:01.304463",
     "is_outgoing": 0,
     "is_pinned": 0,
@@ -1124,16 +1152,16 @@
     "media": {
       "id": "910_geo",
       "type": "geo",
-      "file_path": "7100001/194825724.bin",
-      "file_name": "194825724.bin",
-      "file_size": 0,
-      "mime_type": null,
-      "width": null,
-      "height": null,
+      "file_path": "7100001/map_0b9ccdfcde1bf9a9.png",
+      "file_name": "map_0b9ccdfcde1bf9a9.png",
+      "file_size": 5143,
+      "mime_type": "image/png",
+      "width": 640,
+      "height": 480,
       "duration": null,
       "skip_reason": null,
       "downloaded": true,
-      "url": null
+      "url": "/media/bn9xLPViyAyVGYJEkdhCkg/910_geo"
     },
     "snapshots": {},
     "version_count": 0,

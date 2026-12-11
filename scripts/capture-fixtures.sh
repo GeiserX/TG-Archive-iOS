@@ -190,7 +190,6 @@ required = {
     "video": lambda m: media(m).get("type") == "video",
     "document": lambda m: media(m).get("type") == "document",
     "location": lambda m: "lat" in (raw(m).get("geo") or {}),
-    "location without a point": lambda m: media(m).get("type") == "geo" and "geo" not in raw(m),
     "venue": lambda m: "venue" in raw(m),
     "live location": lambda m: "geo_live" in raw(m),
     "contact": lambda m: "contact" in raw(m),

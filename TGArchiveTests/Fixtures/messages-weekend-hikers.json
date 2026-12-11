@@ -494,7 +494,11 @@
     "forward_from_id": null,
     "edit_date": null,
     "edit_hide": null,
-    "raw_data": {},
+    "raw_data": {
+      "sticker": {
+        "emoji": "☀️"
+      }
+    },
     "created_at": "2026-10-07T14:00:01.026831",
     "is_outgoing": 0,
     "is_pinned": 0,

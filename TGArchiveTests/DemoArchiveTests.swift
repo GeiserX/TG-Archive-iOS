@@ -12,6 +12,8 @@ struct DemoArchiveTests {
     private static let hikers = "C9uWzfb7MCkzaP28_9kOKA"
     private static let forum = "UtB4DrfIxOJyfIL1mRcO0w"
     private static let deleted = "Wr3nOakh0llowGoneDem0A"
+    private static let juniper = "bn9xLPViyAyVGYJEkdhCkg"
+    private static let bookClub = "62CLdN3oC13zajv4KawzYw"
 
     @Test("The chat list, the archived list, the folders and the figures decode")
     func lists() async throws {
@@ -100,12 +102,22 @@ struct DemoArchiveTests {
         #expect(hit.chat.showsDeletedAccountMarker)
     }
 
-    @Test("Bundled photos load as images; other media and unknown routes are 404")
+    @Test("Bundled media load: photos, a round video's still and file, a sticker; avatars and unknown routes are 404")
     func media() async throws {
         let request = client.request(for: .thumbnail(size: .large, ref: Self.hikers, key: "1274_photo"))
         let (data, response) = try await client.urlSession.data(for: request)
         #expect((response as? HTTPURLResponse)?.statusCode == 200)
         #expect(UIImage(data: data) != nil)
+        let still = try await client.urlSession.data(for: client.request(for: .thumbnail(size: .large, ref: Self.juniper,
+                                                                                         key: "926_video_note")))
+        #expect(UIImage(data: still.0) != nil, "the round video has no still")
+        let sticker = try await client.urlSession.data(for: client.request(for: .media(ref: Self.juniper,
+                                                                                       key: "924_sticker")))
+        #expect((sticker.1 as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") == "image/webp")
+        #expect(UIImage(data: sticker.0) != nil)
+        let round = try await client.urlSession.data(for: client.request(for: .media(ref: Self.juniper,
+                                                                                     key: "926_video_note")))
+        #expect((round.1 as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") == "video/mp4")
         do {
             let _: Chat = try await client.get(.chat(ref: "not-a-chat"))
             Issue.record("an unknown chat answered")
@@ -116,22 +128,45 @@ struct DemoArchiveTests {
         #expect((avatar.1 as? HTTPURLResponse)?.statusCode == 404)
     }
 
-    @Test("Every bundled message decodes, and every photo it shows is bundled")
+    @Test("Players get the bundled file, which plays: AVFoundation never asks the demo protocol")
+    func playable() async throws {
+        for key in ["926_video_note", "921_voice", "203_video"] {
+            let ref = key == "203_video" ? Self.bookClub : Self.juniper
+            let asset = PlayerFactory.asset(for: .media(ref: ref, key: key), client: client)
+            #expect(asset.url.isFileURL, "\(key) is not bundled")
+            guard case .playable = await PlayerFactory.readiness(of: asset) else {
+                Issue.record("\(key) does not play"); continue
+            }
+        }
+        #expect(DemoArchive.shared.fileURL(for: URL(string: "https://archive.example.com/media/x/1_video")!) == nil)
+    }
+
+    @Test("Every bundled message decodes, its files are bundled, and nothing says its details were not archived")
     func bundleIsComplete() async throws {
         let chats: ChatsPage = try await client.get(.chats())
         let archived: ChatsPage = try await client.get(.chats(archived: true))
-        var photos = 0
+        var files = 0
         for chat in chats.chats + archived.chats {
             let page: MessagePage = try await client.get(.messages(ref: chat.ref, limit: 500))
             #expect(page.dropped == 0, "\(chat.ref) dropped messages")
             for message in page.messages {
-                guard let media = message.media, media.type == .photo, media.downloaded else { continue }
-                photos += 1
-                #expect(Bundle.main.url(forResource: "demo-\(chat.ref)-\(media.id)", withExtension: "jpg") != nil,
-                        "no bundled photo for \(chat.ref)/\(media.id)")
+                switch MessageContent(message) {
+                case let .location(location): #expect(location.hasPoint, "\(chat.ref)/\(message.id) has no point")
+                case let .poll(poll): #expect(poll.map { !$0.isEmpty } == true, "\(chat.ref)/\(message.id) is empty")
+                case let .contact(contact): #expect(contact != nil, "\(chat.ref)/\(message.id) has no contact")
+                default: break
+                }
+                guard let media = message.media, media.downloaded == true, media.url != nil else { continue }
+                let name = (media.fileName ?? "").lowercased()
+                // Animated stickers show their emoji; the ferry clip is the demo's file missing from disk.
+                if [".tgs", ".webm"].contains(where: name.hasSuffix) || media.key == "434_video" { continue }
+                files += 1
+                let asked = try await client.urlSession.data(for: client.request(for: .media(ref: chat.ref,
+                                                                                            key: media.key)))
+                #expect((asked.1 as? HTTPURLResponse)?.statusCode == 200, "no bundled file for \(chat.ref)/\(media.key)")
             }
         }
-        #expect(photos == 27)
+        #expect(files > 27, "only the photos are bundled")
     }
 
     @Test("The demo opens without the Keychain or a server, and Exit Demo returns to connect")

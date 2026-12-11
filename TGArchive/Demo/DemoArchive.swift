@@ -1,6 +1,6 @@
 import Foundation
 
-/// The invented archive behind "Try the demo": the demo server's chats, messages and photos, bundled in the
+/// The invented archive behind "Try the demo": the demo server's chats, messages and media, bundled in the
 /// app (`scripts/build-demo-archive.sh`) and answered in place of a server by `DemoURLProtocol`. The rest of
 /// the app runs unchanged on an ordinary `APIClient`, and no archive request in demo mode reaches the network.
 ///
@@ -26,6 +26,8 @@ final class DemoArchive: @unchecked Sendable {
     private let topics: [String: [[String: Any]]]
     /// Per chat ref, newest first by date, then id.
     private let messages: [String: [[String: Any]]]
+    /// The bundled media files, `demo-{ref}-{key}` (and `-thumb` for a video's still) to their URL.
+    private let files: [String: URL]
 
     init(bundle: Bundle) {
         self.bundle = bundle
@@ -40,6 +42,12 @@ final class DemoArchive: @unchecked Sendable {
         archived = root["archived"] as? [[String: Any]] ?? []
         topics = root["topics"] as? [String: [[String: Any]]] ?? [:]
         messages = root["messages"] as? [String: [[String: Any]]] ?? [:]
+        var files: [String: URL] = [:]
+        for url in bundle.urls(forResourcesWithExtension: nil, subdirectory: nil) ?? []
+        where url.lastPathComponent.hasPrefix("demo-") {
+            files[url.deletingPathExtension().lastPathComponent] = url
+        }
+        self.files = files
     }
 
     /// A client whose every request is answered from this archive, with its own memory-only cache.
@@ -83,10 +91,7 @@ final class DemoArchive: @unchecked Sendable {
             default: return notFound
             }
         }
-        if path.first == "media" {
-            if path.count == 5, path[1] == "thumb" { return photo(path[3], path[4]) }
-            if path.count == 3, path[1] != "avatar" { return photo(path[1], path[2]) }
-        }
+        if let file = file(path) { return file }
         return notFound
     }
 
@@ -180,13 +185,44 @@ final class DemoArchive: @unchecked Sendable {
                      "has_more": offset + page.count < hits.count, "results": page])
     }
 
-    /// The bundled photos; everything else (videos, voice notes, documents, stickers, avatars) is missing,
-    /// which the app shows with its own tiles.
-    private func photo(_ ref: String, _ key: String) -> Response {
-        guard let url = bundle.url(forResource: "demo-\(ref)-\(key)", withExtension: "jpg"),
+    /// The bundled file of a media route, or nil when the bundle has none: avatars and animated stickers are
+    /// missing, which the app shows with its own tiles.
+    private func file(_ path: [String]) -> Response? {
+        guard let url = fileURL(path),
               let data = try? Data(contentsOf: url)
-        else { return notFound }
-        return Response(status: 200, contentType: "image/jpeg", body: data)
+        else { return nil }
+        return Response(status: 200, contentType: Self.contentType(url.pathExtension), body: data)
+    }
+
+    /// The bundled file of `/media/{ref}/{key}`, for players that fetch outside `URLSession`.
+    func fileURL(for url: URL) -> URL? {
+        guard url.host() == Self.address.host else { return nil }
+        return fileURL(url.path(percentEncoded: false).split(separator: "/").map(String.init))
+    }
+
+    /// `media/{ref}/{key}` is the file, `media/thumb/{size}/{ref}/{key}` a video's still, or the picture itself.
+    private func fileURL(_ path: [String]) -> URL? {
+        guard path.first == "media" else { return nil }
+        if path.count == 5, path[1] == "thumb" {
+            let name = "demo-\(path[3])-\(path[4])"
+            if let still = files["\(name)-thumb"] { return still }
+            guard let picture = files[name], ["jpg", "png", "webp"].contains(picture.pathExtension) else { return nil }
+            return picture
+        }
+        guard path.count == 3, path[1] != "avatar" else { return nil }
+        return files["demo-\(path[1])-\(path[2])"]
+    }
+
+    private static func contentType(_ fileExtension: String) -> String {
+        switch fileExtension.lowercased() {
+        case "jpg", "jpeg": "image/jpeg"
+        case "png": "image/png"
+        case "webp": "image/webp"
+        case "mp4": "video/mp4"
+        case "ogg": "audio/ogg"
+        case "pdf": "application/pdf"
+        default: "application/octet-stream"
+        }
     }
 
     // MARK: - Helpers

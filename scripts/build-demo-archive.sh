@@ -3,8 +3,10 @@
 # unit-test fixtures, which hold the demo server's invented archive.
 #   scripts/build-demo-archive.sh [media-dir]
 # media-dir is a demo server's `backups/media` folder (scripts/demo-server.sh, under DATA_DIR). When given,
-# the photos the bundled messages show are copied in too, scaled to 960 px on the long side; without it the
-# photos already in the bundle stay. Rerun after scripts/capture-fixtures.sh.
+# every file the bundled messages show is copied in too: photos scaled to 960 px on the long side, videos,
+# round videos, voice notes, stickers, documents and map pictures as they are, and a still of each video for
+# its thumbnail (this needs ffmpeg). Without it the files already in the bundle stay. Rerun after
+# scripts/capture-fixtures.sh.
 #
 # Writes TGArchive/Resources/DemoArchive/DemoArchive.json: every chat with its messages, the folders (the
 # fixtures do not say which chat is in which, so private chats go in Friends and groups in Hobbies), the
@@ -17,7 +19,7 @@ MEDIA_DIR=${1:-}
 mkdir -p "$OUT"
 
 OUT="$OUT" MEDIA_DIR="$MEDIA_DIR" python3 -I - <<'PY'
-import glob, json, os, re, subprocess
+import glob, json, os, re, shutil, subprocess
 from collections import Counter
 
 fixtures, out, media_dir = "TGArchiveTests/Fixtures", os.environ["OUT"], os.environ["MEDIA_DIR"]
@@ -121,27 +123,45 @@ archive = {
     "messages": {ref: sorted(ms.values(), key=lambda m: (m["date"], m["id"]), reverse=True) for ref, ms in messages.items()},
 }
 
-photos = {}
+# Every file a bundled message shows: photos scaled down, the rest as the server keeps them, and a still from
+# each video for its thumbnail. Animated stickers (.tgs, .webm) stay out: the app shows their emoji.
+files = {}
 for ref, ms in archive["messages"].items():
     for m in ms:
         media = m.get("media") or {}
-        if media.get("type") == "photo" and media.get("downloaded") and media.get("file_path"):
-            photos[f"demo-{ref}-{media['id']}.jpg"] = media["file_path"]
+        path, name = media.get("file_path"), media.get("file_name") or ""
+        if not (media.get("downloaded") and path and media.get("url")):
+            continue
+        ext = os.path.splitext(name)[1].lower()
+        if media.get("type") == "photo":
+            ext = ".jpg"
+        if ext in ("", ".tgs", ".webm", ".bin"):
+            continue
+        files[f"demo-{ref}-{media['id']}{ext}"] = (path, media.get("type"))
 
 if media_dir:
-    for old in glob.glob(os.path.join(out, "demo-*.jpg")):
+    for old in glob.glob(os.path.join(out, "demo-*")):
         os.remove(old)
-    for name, path in sorted(photos.items()):
-        source = os.path.join(media_dir, path)
-        if os.path.exists(source):
+    for name, (path, kind) in sorted(files.items()):
+        source, target = os.path.join(media_dir, path), os.path.join(out, name)
+        if not os.path.exists(source):
+            continue
+        if kind == "photo":
             subprocess.run(["sips", "-Z", "960", "-s", "format", "jpeg", "-s", "formatOptions", "70",
-                            source, "--out", os.path.join(out, name)], check=True, capture_output=True)
+                            source, "--out", target], check=True, capture_output=True)
+        else:
+            shutil.copyfile(source, target)
+        if kind in ("video", "video_note", "animation"):
+            still = os.path.splitext(target)[0] + "-thumb.jpg"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "0.5", "-i", source, "-frames:v", "1",
+                            "-vf", "scale=320:320:force_original_aspect_ratio=decrease", "-q:v", "4", still],
+                           check=True, capture_output=True)
 
 with open(os.path.join(out, "DemoArchive.json"), "w", encoding="utf-8") as f:
     json.dump(archive, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     f.write("\n")
 
 total = sum(len(ms) for ms in archive["messages"].values())
-bundled = len(glob.glob(os.path.join(out, "demo-*.jpg")))
-print(f"demo archive: {len(chats) + len(archived)} chats, {total} messages, {bundled} of {len(photos)} photos bundled")
+bundled = len([f for f in glob.glob(os.path.join(out, "demo-*")) if not f.endswith("-thumb.jpg")])
+print(f"demo archive: {len(chats) + len(archived)} chats, {total} messages, {bundled} of {len(files)} media files bundled")
 PY
