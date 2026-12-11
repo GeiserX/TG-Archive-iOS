@@ -45,6 +45,66 @@ final class SignInRotationTests: DemoTestCase {
         checkStaysVisible(token)
     }
 
+    /// A long Share Link token pasted in landscape wraps to four lines, and the field grows downwards. The form
+    /// must bring the whole grown field above the keyboard, with no turn to trigger it.
+    func testPastedLongShareLinkStaysAboveTheKeyboard() throws {
+        let token = try openShareLinkInLandscape()
+        let oneLine = token.frame.height
+        pasteLongToken(into: token)
+        // The grown field partly behind the keyboard reported only part of its height (61 of 86 pt on an iPhone
+        // 17), so the test compares it with its full four-line height, read in portrait, where it fits.
+        let pasted = coverage(of: token)
+        let shown = token.frame
+        XCTAssertNil(pasted, "the field was hidden after the paste")
+        rotate(to: .portrait)
+        XCTAssertNil(coverage(of: token), "the field was hidden in portrait")
+        let full = token.frame.height
+        XCTAssertGreaterThan(full, oneLine * 3, "the pasted token did not wrap to four lines")
+        XCTAssertEqual(shown.height, full, accuracy: 1,
+                       "after the paste only \(shown) of the \(full) pt field showed above the keyboard")
+    }
+
+    /// A second long paste, after a turn to portrait and back, could size the field's row for the whole unwrapped
+    /// token. Centring that tall row put the field behind the navigation bar.
+    func testSecondLongShareLinkPasteAfterTurnsStaysClear() throws {
+        let token = try openShareLinkInLandscape()
+        pasteLongToken(into: token)
+        rotate(to: .portrait)
+        XCTAssertNil(coverage(of: token), "the field was hidden in portrait")
+        let full = token.frame.height
+        replaceText(in: token, with: "synthetic-token")
+        XCTAssertNil(turn(to: .landscapeRight, named: "The turn before the second paste", token,
+                          file: #filePath, line: #line), "the field was hidden before the second paste")
+        pasteLongToken(into: token)
+        if let problem = coverage(of: token) {
+            XCTFail("the field was hidden after the second paste: \(problem)")
+        }
+        XCTAssertEqual(token.frame.height, full, accuracy: 1,
+                       "after the second paste only \(token.frame) of the \(full) pt field showed")
+    }
+
+    /// Opens the Share Link form with a short token in the focused field, turned to landscape.
+    private func openShareLinkInLandscape() throws -> XCUIElement {
+        try launchSignedOut()
+        openSignIn()
+        app.segmentedControls.buttons["Share link"].tap()
+        let token = element("signin.token")
+        replaceText(in: token, with: "synthetic-token")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
+        XCTAssertNil(turn(to: .landscapeLeft, named: "The turn before the paste", token,
+                          file: #filePath, line: #line), "the field was hidden before the paste")
+        return token
+    }
+
+    /// Pastes a token long enough for four lines, where the field stops growing, on the widest iPhone in landscape.
+    private func pasteLongToken(into token: XCUIElement) {
+        UIPasteboard.general.string = String(repeating: "-and-a-much-longer-synthetic-share-link-token", count: 12)
+        token.press(forDuration: 1.2)
+        let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Paste'")).firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: 5), "no Paste in the edit menu")
+        paste.tap()
+    }
+
     /// Turns the device again and again and fails unless the field is fully visible, and stays visible, after
     /// every turn.
     private func checkStaysVisible(_ field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {

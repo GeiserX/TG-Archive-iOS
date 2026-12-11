@@ -11,6 +11,8 @@ struct SignInView: View {
     @FocusState private var focus: Field?
     @State private var formSize: CGSize?
     @State private var formViewportSize: CGSize?
+    /// The Share Link field's height in whole points. A long token wraps and grows the field downwards.
+    @State private var tokenHeight = 0
     @ScaledMetric(relativeTo: .body) private var fullFormHeight: CGFloat = 480
 
     private enum Field: Hashable { case username, password, token }
@@ -82,6 +84,12 @@ struct SignInView: View {
                     .onScrollGeometryChange(for: FormViewport.self) { FormViewport($0) } action: { _, _ in
                         guard let focus else { return }
                         proxy.scrollTo(focus, anchor: .center)
+                    }
+                    // A pasted or typed token can wrap to more lines and push the field's bottom behind the keyboard.
+                    // A scroll by hand never changes the height, so this never moves the form back either.
+                    .onChange(of: tokenHeight) {
+                        guard focus == .token else { return }
+                        proxy.scrollTo(Field.token, anchor: .center)
                     }
             }
         }
@@ -198,7 +206,11 @@ struct SignInView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .lineLimit(1...4)
+                // Without it, a paste after a turn could size the field's row for the whole unwrapped token, and
+                // centring that tall row put the field behind the navigation bar.
+                .fixedSize(horizontal: false, vertical: true)
                 .focused($focus, equals: .token)
+                .onGeometryChange(for: Int.self) { Int($0.size.height.rounded()) } action: { tokenHeight = $0 }
                 .accessibilityIdentifier("signin.token")
                 .id(Field.token)
             } footer: {
