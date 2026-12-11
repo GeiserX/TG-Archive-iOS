@@ -91,8 +91,12 @@ struct SearchModelTests {
 
     @Test("Clearing the field empties the list at once, without a request, and drops a search in flight")
     func clearing() async throws {
+        // The slow search's reply waits until the field is cleared, so the clear always meets it in flight. The
+        // gate also opens when the test ends early, and on its own after 10 s, so no request stays blocked.
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
         server.respond { request in
-            if request.query["q"] == "slow" { Thread.sleep(forTimeInterval: 0.5) }
+            if request.query["q"] == "slow" { _ = gate.wait(timeout: .now() + 10) }
             return Self.page([("a", 1)], hasMore: true)
         }
         let model = model()
@@ -100,14 +104,15 @@ struct SearchModelTests {
         #expect(model.results.count == 1)
 
         let slow = Task { await model.search("slow", debounce: .zero) }
-        // Clear only once the slow request has reached the server, so it is truly in flight. A fixed 100 ms pause
-        // lost the race on a stalled CI runner: the field was cleared before the request went out.
+        // Clear only once the slow request has reached the server. A fixed 100 ms pause lost the race on a stalled
+        // CI runner: the field was cleared before the request went out.
         let sent = ContinuousClock.now
         while searches.count < 2, ContinuousClock.now - sent < .seconds(10) {
             try await Task.sleep(for: .milliseconds(10))
         }
         try #require(searches.count == 2, "the slow search never reached the server")
         await model.search("   ")
+        gate.signal()
         #expect(model.results.isEmpty)
         #expect(model.appliedQuery == nil)
         #expect(!model.hasMore)
