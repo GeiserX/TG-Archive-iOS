@@ -8,10 +8,10 @@ final class SignInRotationTests: DemoTestCase {
     /// to portrait after each one.
     private let turns = 12
 
-    /// A turn that takes longer than this means the simulator stalled. The system keyboard drops an app that does
-    /// not answer within 5 s. On a CI runner, normal turns took 3 to 10 s with the test's own 2.5 s wait, and the
-    /// stalled one took 23 s.
-    private let stalledTurn: TimeInterval = 15
+    /// A turn and its check that take longer than this mean the simulator stalled. The system keyboard drops an app
+    /// that does not answer within 5 s. On a CI runner, normal turns took 3 to 10 s with the test's own 2.5 s wait,
+    /// and the check of a field that lost focus adds its 3 s settle window. The stalled turn took 23 s.
+    private let stalledTurn: TimeInterval = 20
 
     private static let focusLost = "the field lost the keyboard focus"
 
@@ -69,8 +69,8 @@ final class SignInRotationTests: DemoTestCase {
     func testSecondLongShareLinkPasteAfterTurnsStaysClear() throws {
         let token = try openShareLinkInLandscape()
         pasteLongToken(into: token)
-        rotate(to: .portrait)
-        XCTAssertNil(coverage(of: token), "the field was hidden in portrait")
+        XCTAssertNil(turn(to: .portrait, named: "The turn after the first paste", token, file: #filePath, line: #line),
+                     "the field was hidden in portrait")
         let full = token.frame.height
         replaceText(in: token, with: "synthetic-token")
         XCTAssertNil(turn(to: .landscapeRight, named: "The turn before the second paste", token,
@@ -154,15 +154,17 @@ final class SignInRotationTests: DemoTestCase {
     }
 
     /// Turns the device and returns why the field is hidden afterwards, or nil when it is fully visible. One case
-    /// gets a second check: the field lost focus right after a turn that took longer than `stalledTurn`. A CI
+    /// gets a second check: the field lost focus, and the turn and its check took longer than `stalledTurn`. A CI
     /// runner once stalled a turn for 23 s, and the system keyboard then dropped the app's keyboard session. The
-    /// test notes the stall, taps the field and checks it again.
+    /// stall can also fall in the check right after the turn, so the timer runs until the check ends. The test notes
+    /// the stall, taps the field and checks it again. Only a lost focus gets the tap: a field that keeps the focus but
+    /// sits behind the keyboard or the navigation bar fails at once.
     private func turn(to orientation: UIDeviceOrientation, named label: String, _ field: XCUIElement,
                       file: StaticString, line: UInt) -> String? {
         let start = Date()
         rotate(to: orientation, file: file, line: line)
-        let seconds = Date().timeIntervalSince(start)
         let problem = coverage(of: field)
+        let seconds = Date().timeIntervalSince(start)
         guard problem == Self.focusLost, seconds > stalledTurn else { return problem }
         let note = "\(label) stalled for \(Int(seconds)) s and the field lost focus; tapping it again"
         XCTContext.runActivity(named: note) { _ in field.tap() }
