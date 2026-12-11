@@ -100,7 +100,13 @@ struct SearchModelTests {
         #expect(model.results.count == 1)
 
         let slow = Task { await model.search("slow", debounce: .zero) }
-        try await Task.sleep(for: .milliseconds(100))
+        // Clear only once the slow request has reached the server, so it is truly in flight. A fixed 100 ms pause
+        // lost the race on a stalled CI runner: the field was cleared before the request went out.
+        let sent = ContinuousClock.now
+        while searches.count < 2, ContinuousClock.now - sent < .seconds(10) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(searches.count == 2, "the slow search never reached the server")
         await model.search("   ")
         #expect(model.results.isEmpty)
         #expect(model.appliedQuery == nil)
