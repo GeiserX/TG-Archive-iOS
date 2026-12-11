@@ -139,6 +139,10 @@ struct DemoArchiveTests {
             }
         }
         #expect(DemoArchive.shared.fileURL(for: URL(string: "https://archive.example.com/media/x/1_video")!) == nil)
+        // The demo's clip missing from disk fails here, without asking the network for the demo host.
+        let missing = PlayerFactory.asset(for: .media(ref: "ayAAiA_FNCO6oF9I2WnHjg", key: "434_video"), client: client)
+        #expect(missing.url.isFileURL)
+        if case .playable = await PlayerFactory.readiness(of: missing) { Issue.record("the missing clip plays") }
     }
 
     @Test("Every bundled message decodes, its files are bundled, and nothing says its details were not archived")
