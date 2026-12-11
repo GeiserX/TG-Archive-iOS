@@ -178,8 +178,9 @@ struct DecodingTests {
     func messageKinds() throws {
         let messages = try Self.allMessages()
         let kinds = Set(messages.compactMap { $0.media?.type })
+        // A poll has no media row: its question and answers sit in raw_data.
         let expected: Set<MediaType> = [.photo, .video, .videoNote, .voice, .animation, .sticker, .document,
-                                        .geo, .venue, .contact, .poll]
+                                        .geo, .venue, .contact]
         #expect(expected.isSubset(of: kinds), "missing \(expected.subtracting(kinds))")
         #expect(!kinds.contains(.unsupported))
 
@@ -192,6 +193,7 @@ struct DecodingTests {
         let contact = try #require(messages.first { $0.rawData?.contact != nil }?.rawData?.contact)
         #expect(contact.phoneNumber?.isEmpty == false)
         #expect(messages.contains { $0.rawData?.sticker?.emoji != nil })
+        #expect(messages.contains { $0.rawData?.poll?.question != nil })
         #expect(messages.contains { $0.rawData?.forwardFromName != nil })
         #expect(messages.contains { $0.rawData?.actionType == "chat_joined_by_link" })
         #expect(messages.contains { $0.replyToSenderName != nil && $0.replyToMsgID != nil })

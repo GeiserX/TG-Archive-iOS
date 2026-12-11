@@ -31,8 +31,14 @@ enum PlayerFactory {
     }
 
     /// The file of a media route as an asset, its URL built under the server's path prefix.
+    /// In the demo the file comes from the app bundle: AVFoundation never asks `DemoURLProtocol`. A demo file the
+    /// bundle lacks (the demo's clip missing from disk) fails on this device, without a lookup of the demo host.
     static func asset(for endpoint: Endpoint, client: APIClient) -> AVURLAsset {
-        AVURLAsset(url: endpoint.url(base: client.server.baseURL), options: options(for: client))
+        let url = endpoint.url(base: client.server.baseURL)
+        if url.host() == DemoArchive.address.host {
+            return AVURLAsset(url: DemoArchive.shared.fileURL(for: url) ?? URL(filePath: "/dev/null"))
+        }
+        return AVURLAsset(url: url, options: options(for: client))
     }
 
     /// A player for a media route. Playback follows the media volume, not the ring/silent switch.

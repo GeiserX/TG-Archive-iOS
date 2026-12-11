@@ -289,7 +289,7 @@ struct MessageContentTests {
               case let .contact(contact) = try content(918, "messages-juniper-vale"),
               case let .contact(listed) = try content(74, "messages-mirela-pinecrest"),
               case let .poll(poll) = try content(1266, "messages-anchored-after"),
-              case .poll(nil) = try content(911, "messages-juniper-vale"),
+              case let .poll(picnic?) = try content(911, "messages-juniper-vale"),
               case .none = try content(1275, "messages-anchored-after"),
               case .none = try content(3001, "messages-harbor-town-weekly")
         else {
@@ -297,7 +297,8 @@ struct MessageContentTests {
         }
         #expect(gif.type == .animation)
         #expect(still.isStatic && still.emoji == "☀️")
-        #expect(!animated.isStatic && animated.emoji == nil)
+        #expect(!animated.isStatic && animated.emoji == "☀️")
+        #expect(picnic.question == "Picnic spot for Sunday?" && picnic.rows.map(\.voters) == [1, 1])
         #expect(geo.kind == .geo && geo.hasPoint && geo.mapPicture?.key == "914_geo")
         #expect(venue.title == "Elm Street Bakery" && venue.address == "12 Elm Street, Demo Town")
         #expect(venue.latitude == 40.416775)
@@ -410,8 +411,11 @@ struct MessageContentTests {
 
     @Test("A poll reads its question, answers and votes from raw_data, and one kept without them is empty")
     func pollDetails() throws {
+        // An older release kept some polls as a media row with no payload.
+        let kept = try ThreadFixture.decode(#"{"id": 5, "date": "2026-10-01T10:00:00", "raw_data": {}, "#
+            + #""media": {"id": "5_poll", "type": "poll", "file_name": "2039764560.bin", "url": null}}"#)
         guard case let .poll(poll?) = MessageContent(try ThreadFixture.message(337, in: "messages-book-club")),
-              case .poll(nil) = MessageContent(try ThreadFixture.message(911, in: "messages-juniper-vale"))
+              case .poll(nil) = MessageContent(kept)
         else { Issue.record("not a poll"); return }
         #expect(!poll.isEmpty)
         #expect(poll.question == "Which book should we read in spring?")
@@ -469,8 +473,10 @@ struct MessageContentTests {
 
     @Test("A location with nothing to draw says why: no payload kept, or no usable point")
     func locationUnavailable() throws {
-        guard case let .location(legacy) = MessageContent(try ThreadFixture.message(910, in: "messages-juniper-vale"))
-        else { Issue.record("not a location"); return }
+        // An older release kept some locations as a media row with no payload.
+        let kept = try ThreadFixture.decode(#"{"id": 6, "date": "2026-10-01T10:00:00", "raw_data": {}, "#
+            + #""media": {"id": "6_geo", "type": "geo", "file_name": "194825724.bin", "url": null}}"#)
+        guard case let .location(legacy) = MessageContent(kept) else { Issue.record("not a location"); return }
         #expect(!legacy.hasDetails && legacy.mapPicture == nil && legacy.mapsURL == nil)
         #expect(legacy.unavailableText == String(localized: "chat.media.detailsNotArchived"))
         let noPoint = try ThreadFixture.decode(#"{"id": 3, "date": "2026-10-01T10:00:00", "raw_data": {"geo": "#
