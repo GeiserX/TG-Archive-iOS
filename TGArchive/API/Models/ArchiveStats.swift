@@ -7,7 +7,7 @@ struct ArchiveStats: Decodable, Hashable, Sendable {
     let mediaFiles: Int?
     let lastBackupTime: Date?
     /// Whether the server's owner lets the archive figures be shown.
-    let showStats: Bool?
+    @OptionalFlexBool var showStats: Bool?
 }
 
 /// `GET /api/health`.

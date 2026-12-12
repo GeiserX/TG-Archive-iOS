@@ -3,10 +3,10 @@ import Foundation
 /// `POST /api/login`, `POST /auth/token` and `POST /api/logout`. A 200 from `/api/login` with `message` and no
 /// cookie means the server runs in anonymous mode.
 struct LoginResponse: Decodable, Hashable, Sendable {
-    let success: Bool?
+    @OptionalFlexBool var success: Bool?
     let role: String?
     let username: String?
-    let noDownload: Bool?
+    @OptionalFlexBool var noDownload: Bool?
     let message: String?
 }
 
