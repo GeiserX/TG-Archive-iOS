@@ -17,8 +17,8 @@ struct Message: Decodable, Hashable, Sendable, Identifiable {
     @FlexBool var isPinned: Bool
     let deletedAt: Date?
     let editDate: Date?
-    /// Telegram's flag for `edit_date`: 1 when the edit is not to be shown (only reactions changed).
-    let editHide: Int?
+    /// Telegram hides the edit mark when only reactions changed.
+    @FlexBool var editHide: Bool
     /// Earlier versions the archive kept.
     let versionCount: Int?
     let replyToMsgID: Int?
@@ -39,7 +39,7 @@ struct Message: Decodable, Hashable, Sendable, Identifiable {
 
     /// The server's own pencil rule: Telegram marks the edit as shown, or the archive kept an earlier version.
     var isEdited: Bool {
-        (editDate != nil && editHide != 1) || (versionCount ?? 0) > 0
+        (editDate != nil && !editHide) || (versionCount ?? 0) > 0
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -113,7 +113,7 @@ struct MessageMedia: Decodable, Hashable, Sendable, Identifiable {
     @FlexBool var downloaded: Bool
     /// `oversize`, `filtered`, `map_not_served`, or nil.
     let skipReason: String?
-    let noDownload: Bool?
+    @OptionalFlexBool var noDownload: Bool?
     @Lenient var transcripts: [Transcript]?
 
     /// The key the media routes take.
@@ -153,7 +153,7 @@ struct Snapshot<Payload: Decodable & Hashable & Sendable>: Decodable, Hashable, 
     let observedAt: Date?
     let source: String?
     let count: Int?
-    let differsFromFirst: Bool?
+    @OptionalFlexBool var differsFromFirst: Bool?
 }
 
 /// The parts of the stored Telegram message the thread renders.
@@ -259,9 +259,9 @@ struct Contact: Decodable, Hashable, Sendable {
 struct Poll: Decodable, Hashable, Sendable {
     let question: String?
     let answers: [PollAnswer]?
-    let closed: Bool?
-    let multipleChoice: Bool?
-    let quiz: Bool?
+    @OptionalFlexBool var closed: Bool?
+    @OptionalFlexBool var multipleChoice: Bool?
+    @OptionalFlexBool var quiz: Bool?
     let results: PollResults?
 }
 
@@ -279,7 +279,7 @@ struct PollResults: Decodable, Hashable, Sendable {
 struct PollOptionResult: Decodable, Hashable, Sendable {
     let option: String?
     let voters: Int?
-    let correct: Bool?
+    @OptionalFlexBool var correct: Bool?
 }
 
 /// A sticker's alternative emoji, shown for the animated kinds v1 does not play.

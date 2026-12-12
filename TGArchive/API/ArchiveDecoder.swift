@@ -136,8 +136,17 @@ private struct DigitScanner {
     }
 }
 
-/// A flag the archive sends as `0`/`1` on some routes and `true`/`false` on others. `null` and a missing key
-/// both read as false.
+private extension SingleValueDecodingContainer {
+    func decodeFlag(allowNonBinary: Bool = false) throws -> Bool {
+        if let flag = try? decode(Bool.self) { return flag }
+        if let number = try? decode(Int.self), allowNonBinary || number == 0 || number == 1 {
+            return number != 0
+        }
+        throw DecodingError.dataCorruptedError(in: self, debugDescription: "not a flag")
+    }
+}
+
+/// Legacy display flags treat any nonzero integer as true. Missing and null flags read as false.
 @propertyWrapper
 struct FlexBool: Decodable, Hashable, Sendable {
     var wrappedValue: Bool
@@ -146,15 +155,30 @@ struct FlexBool: Decodable, Hashable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
-        if container.decodeNil() {
-            wrappedValue = false
-        } else if let flag = try? container.decode(Bool.self) {
-            wrappedValue = flag
-        } else if let number = try? container.decode(Int.self) {
-            wrappedValue = number != 0
-        } else {
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "not a flag")
-        }
+        wrappedValue = container.decodeNil() ? false : try container.decodeFlag(allowNonBinary: true)
+    }
+}
+
+/// Preserve nil when the caller needs to fall back to another response or an earlier poll.
+@propertyWrapper
+struct OptionalFlexBool: Decodable, Hashable, Sendable {
+    let wrappedValue: Bool?
+
+    init(wrappedValue: Bool?) { self.wrappedValue = wrappedValue }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        wrappedValue = container.decodeNil() ? nil : try container.decodeFlag()
+    }
+}
+
+/// The server probe requires both auth flags. Neither has a default.
+@propertyWrapper
+struct RequiredFlexBool: Decodable, Hashable, Sendable {
+    let wrappedValue: Bool
+
+    init(from decoder: Decoder) throws {
+        wrappedValue = try decoder.singleValueContainer().decodeFlag()
     }
 }
 
@@ -191,6 +215,10 @@ extension KeyedDecodingContainer {
     // The synthesized decoders call these for wrapped properties; a missing key falls back instead of failing.
     func decode(_ type: FlexBool.Type, forKey key: Key) throws -> FlexBool {
         try decodeIfPresent(type, forKey: key) ?? FlexBool(wrappedValue: false)
+    }
+
+    func decode(_ type: OptionalFlexBool.Type, forKey key: Key) throws -> OptionalFlexBool {
+        try decodeIfPresent(type, forKey: key) ?? OptionalFlexBool(wrappedValue: nil)
     }
 
     func decode<Value>(_ type: Lenient<Value>.Type, forKey key: Key) throws -> Lenient<Value> {
