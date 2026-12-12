@@ -12,6 +12,8 @@ final class SignInModel {
     var method: Method
     var username: String
     var password = ""
+    /// Shows the password as plain text, so a pasted one can be checked before it is sent.
+    var revealsPassword = false
     /// A share link or a bare token, as typed or pasted.
     var token: String
     private(set) var error: SessionError?
@@ -37,6 +39,16 @@ final class SignInModel {
             return linked
         }
         return text
+    }
+
+    /// What the password's paste button hands over: the first non-empty string, without the spaces and line
+    /// breaks a copy from a chat or a note adds around it, replaces the password.
+    func pastePassword(_ strings: [String]) {
+        let pasted = strings.lazy
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        guard let pasted else { return }
+        password = pasted
     }
 
     private var trimmedUsername: String {
