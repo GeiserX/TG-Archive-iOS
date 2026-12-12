@@ -46,6 +46,18 @@ struct SignInModelTests {
         #expect(!model.canSubmit)
     }
 
+    @Test("A pasted password drops the spaces and line breaks around it; an empty paste keeps what was there")
+    func pastePassword() {
+        let model = SignInModel(prefilledToken: nil, username: "family")
+        model.pastePassword(["  \n", " pw_with-symbols\n"])
+        #expect(model.password == "pw_with-symbols")
+        model.pastePassword([" \n"])
+        #expect(model.password == "pw_with-symbols")
+        model.pastePassword([])
+        #expect(model.password == "pw_with-symbols")
+        #expect(!model.revealsPassword)
+    }
+
     @Test("A pasted link opens on Share link with the token filled in; otherwise Account with the last username")
     func defaults() {
         let link = SignInModel(prefilledToken: "demo-share-link-not-a-secret", username: "family")

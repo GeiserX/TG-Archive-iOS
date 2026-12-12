@@ -188,15 +188,10 @@ struct SignInView: View {
                 .accessibilityIdentifier("signin.username")
                 .id(Field.username)
 
-                SecureField(text: $model.password, prompt: Text("signin.password")) {
-                    Text("signin.password")
-                }
-                .textContentType(.password)
-                .submitLabel(.go)
-                .focused($focus, equals: .password)
-                .onSubmit(submit)
-                .accessibilityIdentifier("signin.password")
-                .id(Field.password)
+                passwordRow
+                    .id(Field.password)
+            } footer: {
+                Text("signin.password.footer")
             }
         case .shareLink:
             Section {
@@ -216,6 +211,50 @@ struct SignInView: View {
             } footer: {
                 Text("signin.token.footer")
             }
+        }
+    }
+
+    /// The password, hidden unless the user shows it, with a paste button beside it. A long press inside a
+    /// secure field does not always offer Paste, and a hidden paste cannot be checked.
+    private var passwordRow: some View {
+        HStack {
+            Group {
+                if model.revealsPassword {
+                    TextField(text: $model.password, prompt: Text("signin.password")) {
+                        Text("signin.password")
+                    }
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                } else {
+                    SecureField(text: $model.password, prompt: Text("signin.password")) {
+                        Text("signin.password")
+                    }
+                }
+            }
+            .textContentType(.password)
+            .submitLabel(.go)
+            .focused($focus, equals: .password)
+            .onSubmit(submit)
+            .accessibilityIdentifier("signin.password")
+
+            Button {
+                let wasFocused = focus == .password
+                model.revealsPassword.toggle()
+                // Swapping the field drops the keyboard; put it back where it was.
+                if wasFocused { focus = .password }
+            } label: {
+                Image(systemName: model.revealsPassword ? "eye.slash" : "eye")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text(model.revealsPassword ? "signin.password.hide" : "signin.password.show"))
+            .accessibilityIdentifier("signin.password.reveal")
+
+            PasteButton(payloadType: String.self) { strings in
+                Task { @MainActor in model.pastePassword(strings) }
+            }
+            .labelStyle(.iconOnly)
+            .buttonBorderShape(.capsule)
+            .accessibilityIdentifier("signin.password.paste")
         }
     }
 

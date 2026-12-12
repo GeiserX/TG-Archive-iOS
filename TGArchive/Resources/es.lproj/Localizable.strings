@@ -57,6 +57,9 @@
 "signin.method.link" = "Enlace compartido";
 "signin.username" = "Usuario";
 "signin.password" = "Contraseña";
+"signin.password.show" = "Mostrar contraseña";
+"signin.password.hide" = "Ocultar contraseña";
+"signin.password.footer" = "¿Has copiado la contraseña de un mensaje? Toca el botón de pegar y luego el ojo para comprobarla.";
 "signin.token" = "Enlace compartido";
 "signin.token.prompt" = "Enlace compartido o token";
 "signin.token.footer" = "Pega el enlace completo o solo su token.";

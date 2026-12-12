@@ -57,6 +57,9 @@
 "signin.method.link" = "Share link";
 "signin.username" = "Username";
 "signin.password" = "Password";
+"signin.password.show" = "Show password";
+"signin.password.hide" = "Hide password";
+"signin.password.footer" = "Copied your password from a message? Tap the paste button, then the eye to check it.";
 "signin.token" = "Share link";
 "signin.token.prompt" = "Share link or token";
 "signin.token.footer" = "Paste the whole link or only its token.";
