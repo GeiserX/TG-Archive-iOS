@@ -65,6 +65,9 @@ final class ViewerTests: DemoTestCase {
         let onScreen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: anchor)
         XCTAssertEqual(XCTWaiter().wait(for: [onScreen], timeout: 20), .completed,
                        "message \(messageID) is not on screen")
+        // Verify the anchor stays hittable once scrolling settles rather than only passing through.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertTrue(anchor.isHittable, "message \(messageID) did not remain hittable after scrolling settled")
     }
 
     /// A wrong password is refused with the 401 sentence, and the sign-in check this suite relies on fails:
