@@ -112,7 +112,7 @@
 /* About. */
 "about.title" = "Acerca de";
 "about.version %@" = "Versión %@";
-"about.disclaimer" = "Archive TG forma parte del proyecto de código abierto Archive-TG y es independiente de Telegram. Lee copias de seguridad hechas por Archive-TG, un servidor que instalas tú, que usa la API de Telegram.";
+"about.disclaimer" = "Archive TG forma parte del proyecto de código abierto Archive-TG y es independiente de Telegram; el servidor que ejecutas usa la API de Telegram.";
 "about.privacy" = "Política de privacidad";
 "about.source" = "Código fuente";
 "about.license" = "Licencia (GPL-3.0-or-later)";

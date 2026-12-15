@@ -1,6 +1,6 @@
 # Archive-TG-iOS: agent notes
 
-Archive TG is the read-only iPhone and iPad client for a self-hosted
+Archive TG is the read-only iPhone and iPad reader for a self-hosted
 [Archive-TG](https://github.com/GeiserX/Archive-TG) server. SwiftUI, Swift 6, iOS 18, no
 third-party packages. The one design the code follows is [docs/DESIGN.md](docs/DESIGN.md); read it
 before changing anything.
@@ -67,7 +67,7 @@ one-line note in that document.
   in the icon or anywhere else.
 - The store description and the About screen carry the disclosure from
   [docs/DESIGN.md](docs/DESIGN.md) section 1, word for word. Never call the app "unofficial": it is the
-  official iOS client of the Archive-TG project. What it is not is a Telegram product.
+  official iOS reader of the Archive-TG project. What it is not is a Telegram product.
 - Nothing in this repository names a private server, hostname, person or deployment: not in code, docs,
   fixtures, commit messages or pull requests. Write "your server" or "the demo server". Review
   credentials and the public demo address live only in App Store Connect.
