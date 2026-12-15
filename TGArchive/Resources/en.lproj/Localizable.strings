@@ -1,5 +1,5 @@
 /* App name, shown on the connect and About screens. */
-"app.name" = "TG Archive";
+"app.name" = "Archive TG";
 
 /* Errors from the archive server, one per kind (APIError.message). */
 "api.error.unauthorized" = "Your session on this server ended. It may have expired, been signed out elsewhere, or the link may have been revoked. Sign in again.";
@@ -10,7 +10,7 @@
 "api.error.setupRequired" = "Your server has no login mode configured.";
 "api.error.serverUnavailable" = "Your server can't reach its database.";
 "api.error.server %lld" = "Your server answered with an error (%lld).";
-"api.error.notAnArchiveServer" = "This does not look like a Telegram-Archive server.";
+"api.error.notAnArchiveServer" = "This does not look like an Archive-TG server.";
 "api.error.httpsRequired" = "Remote servers need https. Put your server behind a reverse proxy with a certificate.";
 "api.error.cancelled" = "The request was cancelled.";
 "api.error.timedOut" = "Your server took too long to answer.";
@@ -32,8 +32,8 @@
 "common.cancel" = "Cancel";
 
 /* Connect screen. */
-"connect.intro" = "TG Archive reads the backups of Telegram-Archive, an open source server you run yourself. Enter its address to read your archive here.";
-"connect.docs" = "What is Telegram-Archive?";
+"connect.intro" = "Archive TG reads the backups of Archive-TG, an open source server you run yourself. Enter its address to read your archive here.";
+"connect.docs" = "What is Archive-TG?";
 "connect.address.label" = "Server address";
 "connect.address.prompt" = "archive.example.com";
 "connect.address.footer" = "The address you open your archive at in a browser. Remote servers need https; plain http works only on your local network.";
@@ -64,7 +64,7 @@
 "signin.token.prompt" = "Share link or token";
 "signin.token.footer" = "Paste the whole link or only its token.";
 "signin.submit" = "Sign In";
-"signin.footer.oneSession" = "TG Archive keeps one session on your server and ends it when you sign out, so it never pushes out your browser's session.";
+"signin.footer.oneSession" = "Archive TG keeps one session on your server and ends it when you sign out, so it never pushes out your browser's session.";
 "signin.notice.expired" = "Your session expired. Sign in again.";
 "signin.notice.localSignOut" = "Your server couldn't be reached while signing out, so its session stays open there until it expires.";
 
@@ -104,19 +104,19 @@
 "settings.about" = "About";
 "settings.signOut" = "Sign Out";
 "settings.signOut.confirm.title" = "Sign out of this server?";
-"settings.signOut.confirm.message" = "TG Archive ends its session on your server and removes everything it kept on this device.";
+"settings.signOut.confirm.message" = "Archive TG ends its session on your server and removes everything it kept on this device.";
 "settings.disconnect" = "Disconnect";
 "settings.disconnect.confirm.title" = "Disconnect from this server?";
-"settings.disconnect.confirm.message" = "TG Archive removes everything it kept on this device.";
+"settings.disconnect.confirm.message" = "Archive TG removes everything it kept on this device.";
 
 /* About. */
 "about.title" = "About";
 "about.version %@" = "Version %@";
-"about.disclaimer" = "TG Archive is part of the open-source Telegram-Archive project and is independent of Telegram. It reads backups made by Telegram-Archive, a server you run yourself, which uses the Telegram API.";
+"about.disclaimer" = "Archive TG is part of the open-source Archive-TG project and is independent of Telegram; the server you run uses the Telegram API.";
 "about.privacy" = "Privacy Policy";
 "about.source" = "Source Code";
 "about.license" = "License (GPL-3.0-or-later)";
-"about.license.footer" = "TG Archive is free software under the GNU General Public License, version 3 or later. The source code of every version is public.";
+"about.license.footer" = "Archive TG is free software under the GNU General Public License, version 3 or later. The source code of every version is public.";
 
 /* Chat list (tab Chats). */
 "chats.title" = "Chats";

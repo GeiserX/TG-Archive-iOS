@@ -1,6 +1,6 @@
-# Privacy Policy: TG Archive for iOS
+# Privacy Policy: Archive TG for iOS
 
-TG Archive is a read-only reader for a Telegram-Archive server that you run yourself. The app sends data only to the server you enter in it, and nothing to the developer. It has no developer server, no accounts of its own, no ads, no analytics and no tracking, and we never sell or share data.
+Archive TG is a read-only reader for an Archive-TG server that you run yourself. The app sends data only to the server you enter in it, and nothing to the developer. It has no developer server, no accounts of its own, no ads, no analytics and no tracking, and we never sell or share data.
 
 ## What the app sends, and where
 
@@ -22,6 +22,6 @@ Your server's owner decides who can sign in, what each login can see, and how lo
 
 ## Contact
 
-Questions and requests: https://github.com/GeiserX/TG-Archive-iOS/issues
+Questions and requests: https://github.com/GeiserX/Archive-TG-iOS/issues
 
 Last updated: October 2026.

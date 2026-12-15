@@ -1,7 +1,7 @@
-# TG-Archive-iOS: agent notes
+# Archive-TG-iOS: agent notes
 
-TG Archive is the read-only iPhone and iPad client for a self-hosted
-[Telegram-Archive](https://github.com/GeiserX/Telegram-Archive) server. SwiftUI, Swift 6, iOS 18, no
+Archive TG is the read-only iPhone and iPad reader for a self-hosted
+[Archive-TG](https://github.com/GeiserX/Archive-TG) server. SwiftUI, Swift 6, iOS 18, no
 third-party packages. The one design the code follows is [docs/DESIGN.md](docs/DESIGN.md); read it
 before changing anything.
 
@@ -30,7 +30,7 @@ scripts/check-required-reason-apis.sh --self-test && scripts/check-required-reas
 - From an editing laptop, run `scripts/mini-test.sh`. It copies the checkout over ssh to the Mac named by
   `MINI_HOST`, generates the project, runs the unit and UI tests on a simulator and applies the same
   test-count gate as CI. The script's header lists its other settings.
-- `scripts/demo-server.sh start|stop|status|reset` runs a demo Telegram-Archive viewer on
+- `scripts/demo-server.sh start|stop|status|reset` runs a demo Archive-TG viewer on
   `127.0.0.1:8000` with invented data, for the UI tests and the store screenshots
   ([docs/DESIGN.md](docs/DESIGN.md) section 5). `scripts/capture-fixtures.sh` refreshes the unit-test
   fixtures from a running demo. `scripts/build-demo-archive.sh [media-dir]` turns the fixtures (and the
@@ -60,14 +60,14 @@ one-line note in that document.
 
 ## Naming and disclosure
 
-- The app is "TG Archive" everywhere: display name, store name, About screen. "Telegram" is never part
+- The app is "Archive TG" everywhere: display name, store name, About screen. "Telegram" is never part
   of the app name, subtitle, keywords, bundle id or icon.
-- The icon is the Telegram-Archive mark, the same as the server project's: an open ring that runs back
+- The icon is the Archive-TG mark, the same as the server project's: an open ring that runs back
   around two message rows, in our teal. No paper plane. Never Telegram's own logo,
   in the icon or anywhere else.
 - The store description and the About screen carry the disclosure from
   [docs/DESIGN.md](docs/DESIGN.md) section 1, word for word. Never call the app "unofficial": it is the
-  official iOS client of the Telegram-Archive project. What it is not is a Telegram product.
+  official iOS reader of the Archive-TG project. What it is not is a Telegram product.
 - Nothing in this repository names a private server, hostname, person or deployment: not in code, docs,
   fixtures, commit messages or pull requests. Write "your server" or "the demo server". Review
   credentials and the public demo address live only in App Store Connect.

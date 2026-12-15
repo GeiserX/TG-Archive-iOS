@@ -25,8 +25,10 @@ struct LocalizationTests {
     func disclosure() throws {
         let en = try table("en", "Localizable")
         let es = try table("es", "Localizable")
-        #expect(en["about.disclaimer"] == "TG Archive is part of the open-source Telegram-Archive project and is independent "
-            + "of Telegram. It reads backups made by Telegram-Archive, a server you run yourself, which uses the Telegram API.")
+        let english = try #require(StoreTextTests.disclosure["en"])
+        let spanish = try #require(StoreTextTests.disclosure["es"])
+        #expect(en["about.disclaimer"] == english)
+        #expect(es["about.disclaimer"] == spanish)
         #expect(en["about.disclaimer"]?.lowercased().contains("unofficial") == false)
         #expect(es["about.disclaimer"]?.lowercased().contains("no es oficial") == false)
     }
