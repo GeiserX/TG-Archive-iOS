@@ -61,10 +61,10 @@ Releases: merge to `main`, wait for CI on that commit, then push a tag `vX.Y.Z` 
 
 ## Useful tools & discounts
 
-If you run a Telegram-Archive server for the app, these pair well with it:
+If you run an Archive-TG server for the app, these pair well with it:
 
 - **[pCloud](https://partner.pcloud.com/r/159820)** — encrypted cloud storage for an off-site copy of your archive.
-- **[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — a VPS to run your Telegram-Archive server; **up to 20% off** your first 12+ month plan (code `ZETQINFOOMAB`).
+- **[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — a VPS to run an Archive-TG server; **up to 20% off** your first 12+ month plan (code `ZETQINFOOMAB`).
 - **[CashPilot](https://github.com/GeiserX/CashPilot)** — another project by the same author: a self-hosted dashboard that puts idle homelab hardware to work.
 - More tools and discounts across GeiserX projects: **[geiserx.github.io/referrals](https://geiserx.github.io/referrals/)**.
 
