@@ -4,7 +4,7 @@ Cada encabezado `##` es un campo de App Store Connect; pega el texto que hay deb
 
 ## Name
 
-TG Archive
+Archive TG
 
 ## Subtitle
 
@@ -20,7 +20,7 @@ chat,historial,servidor,visor,mensajes,buscar,lector,respaldo,código abierto,pr
 
 ## Description
 
-TG Archive es el lector de la copia de tus chats que guarda Telegram-Archive, el servidor de código abierto que ejecutas tú mismo. Escribe la dirección de tu servidor, inicia sesión con una cuenta de lector o pega un enlace compartido, y lee tus chats guardados de forma nativa en el iPhone o el iPad.
+Archive TG es el lector de la copia de tus chats que guarda Archive-TG, el servidor de código abierto que ejecutas tú mismo. Escribe la dirección de tu servidor, inicia sesión con una cuenta de lector o pega un enlace compartido, y lee tus chats guardados de forma nativa en el iPhone o el iPad.
 
 QUÉ PUEDES HACER
 - Recorrer la lista de chats con vistas previas, carpetas, chats archivados y temas de foros.
@@ -36,18 +36,18 @@ PRIVADO POR DISEÑO
 - Solo lectura: la app nunca modifica tu archivo.
 
 QUÉ NECESITAS
-Un servidor Telegram-Archive que ejecutes tú mismo, accesible por https (o por http en tu red local), con una cuenta de lector o un enlace compartido. Guía de instalación: https://github.com/GeiserX/Telegram-Archive
+Un servidor Archive-TG que ejecutes tú mismo, accesible por https (o por http en tu red local), con una cuenta de lector o un enlace compartido. Guía de instalación: https://github.com/GeiserX/Archive-TG
 Para echar un vistazo antes, toca Probar la demo en la primera pantalla: abre un archivo inventado incluido en la app, sin servidor.
 
 CÓDIGO ABIERTO
-TG Archive es software libre bajo la GPL. El código fuente está en https://github.com/GeiserX/TG-Archive-iOS
+Archive TG es software libre bajo la GPL. El código fuente está en https://github.com/GeiserX/Archive-TG-iOS
 
-TG Archive forma parte del proyecto de código abierto Telegram-Archive y es independiente de Telegram; el servidor que ejecutas usa la API de Telegram.
+Archive TG forma parte del proyecto de código abierto Archive-TG y es independiente de Telegram; el servidor que ejecutas usa la API de Telegram.
 
 ## Support URL
 
-https://github.com/GeiserX/TG-Archive-iOS/issues
+https://github.com/GeiserX/Archive-TG-iOS/issues
 
 ## Privacy policy URL
 
-https://github.com/GeiserX/TG-Archive-iOS/blob/main/PRIVACY.md
+https://github.com/GeiserX/Archive-TG-iOS/blob/main/PRIVACY.md

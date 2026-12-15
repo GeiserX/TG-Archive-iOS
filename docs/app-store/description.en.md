@@ -4,7 +4,7 @@ Each `##` heading is one App Store Connect field; paste the text under it as it 
 
 ## Name
 
-TG Archive
+Archive TG
 
 ## Subtitle
 
@@ -20,7 +20,7 @@ chat,history,viewer,messages,search,reader,homelab,open source,privacy,GPL,serve
 
 ## Description
 
-TG Archive is the reader for the chat backup kept by Telegram-Archive, the open-source server you run yourself. Enter your server's address, sign in with a viewer account or paste a share link, and read your backed-up chats natively on your iPhone or iPad.
+Archive TG is the reader for the chat backup kept by Archive-TG, the open-source server you run yourself. Enter your server's address, sign in with a viewer account or paste a share link, and read your backed-up chats natively on your iPhone or iPad.
 
 WHAT YOU CAN DO
 - Browse your chat list with previews, folders, archived chats and forum topics.
@@ -36,18 +36,18 @@ PRIVATE BY DESIGN
 - Read-only: the app never changes your archive.
 
 WHAT YOU NEED
-A Telegram-Archive server you run yourself, reachable over https (or plain http on your local network), with a viewer account or a share link. Setup guide: https://github.com/GeiserX/Telegram-Archive
+An Archive-TG server you run yourself, reachable over https (or plain http on your local network), with a viewer account or a share link. Setup guide: https://github.com/GeiserX/Archive-TG
 To look around first, tap Try the Demo on the first screen: it opens an invented archive built into the app, with no server.
 
 OPEN SOURCE
-TG Archive is free software under the GPL. The source code is at https://github.com/GeiserX/TG-Archive-iOS
+Archive TG is free software under the GPL. The source code is at https://github.com/GeiserX/Archive-TG-iOS
 
-TG Archive is part of the open-source Telegram-Archive project and is independent of Telegram; the server you run uses the Telegram API.
+Archive TG is part of the open-source Archive-TG project and is independent of Telegram; the server you run uses the Telegram API.
 
 ## Support URL
 
-https://github.com/GeiserX/TG-Archive-iOS/issues
+https://github.com/GeiserX/Archive-TG-iOS/issues
 
 ## Privacy policy URL
 
-https://github.com/GeiserX/TG-Archive-iOS/blob/main/PRIVACY.md
+https://github.com/GeiserX/Archive-TG-iOS/blob/main/PRIVACY.md

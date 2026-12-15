@@ -38,29 +38,29 @@ private func field(_ fields: [String: String], _ name: String) throws -> String 
     return value
 }
 
-/// "Telegram" as a word of its own, not as part of the project name "Telegram-Archive".
-private var bareTelegram: Regex<Substring> { /(?i)telegram(?!-archive)/ }
+/// Only the disclosure may name Telegram in the store description.
+private var bareTelegram: Regex<Substring> { /(?i)telegram/ }
 
-private let repositoryURL = "https://github.com/GeiserX/TG-Archive-iOS"
+private let repositoryURL = "https://github.com/GeiserX/Archive-TG-iOS"
 
 /// The App Store texts in `docs/app-store/` fit App Store Connect's limits and keep the naming rules.
 @Suite("Store text")
 struct StoreTextTests {
     static let opening = [
-        "en": "TG Archive is the reader for the chat backup kept by Telegram-Archive, the open-source server you run yourself.",
-        "es": "TG Archive es el lector de la copia de tus chats que guarda Telegram-Archive, el servidor de código abierto que ejecutas tú mismo.",
+        "en": "Archive TG is the reader for the chat backup kept by Archive-TG, the open-source server you run yourself.",
+        "es": "Archive TG es el lector de la copia de tus chats que guarda Archive-TG, el servidor de código abierto que ejecutas tú mismo.",
     ]
     static let disclosure = [
-        "en": "TG Archive is part of the open-source Telegram-Archive project and is independent of Telegram; "
+        "en": "Archive TG is part of the open-source Archive-TG project and is independent of Telegram; "
             + "the server you run uses the Telegram API.",
-        "es": "TG Archive forma parte del proyecto de código abierto Telegram-Archive y es independiente de Telegram; "
+        "es": "Archive TG forma parte del proyecto de código abierto Archive-TG y es independiente de Telegram; "
             + "el servidor que ejecutas usa la API de Telegram.",
     ]
 
     @Test("Every field fits App Store Connect's limits", arguments: ["en", "es"])
     func limits(_ language: String) throws {
         let fields = try storeFields(language)
-        #expect(try field(fields, "Name") == "TG Archive")
+        #expect(try field(fields, "Name") == "Archive TG")
         #expect(try field(fields, "Subtitle").count <= 30)
         #expect(try field(fields, "Promotional text").count <= 170)
         #expect(try field(fields, "Keywords").utf8.count <= 100)
@@ -88,7 +88,7 @@ struct StoreTextTests {
         #expect(!text.contains("client"), "the store text calls the app a client")
         let fields = try storeFields(language)
         // App Review rejected the subtitle "Read your Telegram-Archive" (Guideline 4.1(c), 2026-11-12): in these
-        // three fields the server project's name counts as Telegram's too, so no form of the word is allowed.
+        // three fields no form of the word Telegram is allowed.
         for name in ["Name", "Subtitle", "Keywords"] {
             #expect(!(try field(fields, name)).lowercased().contains("telegram"), "\(name) names Telegram")
         }

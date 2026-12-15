@@ -15,10 +15,10 @@ struct SmokeTests {
         }
     }
 
-    @Test("The display name is TG Archive")
+    @Test("The display name is Archive TG")
     func displayName() throws {
         let info = try #require(try appBundle.infoDictionary)
-        #expect(info["CFBundleDisplayName"] as? String == "TG Archive")
+        #expect(info["CFBundleDisplayName"] as? String == "Archive TG")
     }
 
     @Test("The privacy manifest declares no tracking and only the UserDefaults reason CA92.1")
