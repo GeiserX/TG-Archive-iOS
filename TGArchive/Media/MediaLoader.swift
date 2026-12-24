@@ -14,6 +14,8 @@ enum MediaFailure: Error, Equatable, Sendable {
     case sessionEnded
     /// The bytes are not an image ImageIO can decode.
     case undecodable
+    /// Too large for a cell, or not worth the data in Low Data Mode, and no preview to show. The viewer loads it.
+    case heldBack
     /// Anything else: offline, a server error, a cancelled load.
     case failed(APIError)
 
@@ -50,6 +52,10 @@ actor MediaLoader {
     static let largestOriginal = 10 * 1024 * 1024
     private var originalsRunning = 0
     private var originalsWaiting: [(id: UUID, turn: CheckedContinuation<Bool, Never>)] = []
+    /// Counts the purges: a photo that was loading before one asks for nothing after it.
+    private var purges = 0
+    /// Set by the sign-out wipe. A view can still hold this loader then, and gets nothing more from it.
+    private var ended = false
 
     init(client: APIClient, files: FileStore = .shared, sessionEnded: @escaping SessionEnded) {
         self.client = client
@@ -62,16 +68,25 @@ actor MediaLoader {
 
     /// The image at a media route, decoded to at most `maxPixelSize` pixels on its long side.
     func image(for endpoint: Endpoint, maxPixelSize: Int) async throws(MediaFailure) -> UIImage {
-        let request = client.request(for: endpoint)
-        let key = "\(request.url?.absoluteString ?? "")#\(maxPixelSize)"
+        try await image(for: endpoint, maxPixelSize: maxPixelSize, limit: nil)
+    }
+
+    /// With a `limit` the app loads the file on its own, not because someone opened it: the transfer stops at that
+    /// many bytes, and does not run in Low Data Mode.
+    private func image(for endpoint: Endpoint, maxPixelSize: Int, limit: Int?) async throws(MediaFailure) -> UIImage {
+        if ended { throw .failed(.transport(.cancelled)) }
+        var request = client.request(for: endpoint)
+        if limit != nil { request.allowsConstrainedNetworkAccess = false }
+        // A limited load is never shared with one that has no limit.
+        let key = "\(request.url?.absoluteString ?? "")#\(maxPixelSize)\(limit == nil ? "" : "#limited")"
         let flight: Flight
         if let existing = inFlight[key], !existing.task.isCancelled {
             flight = existing
         } else {
             let session = client.urlSession
             // Isolated to this actor; the fetch and the decode hop off it.
-            let task = Task<UIImage, any Error> {
-                let (data, etag) = try await Self.fetch(request, session: session)
+            let task = Task<UIImage, any Error> { [request] in
+                let (data, etag) = try await Self.fetch(request, session: session, limit: limit)
                 let cacheKey = etag.map { "\(key)#\($0)" as NSString }
                 if let cacheKey, let image = self.images.object(forKey: cacheKey) { return image }
                 let image = try await Self.decode(data, maxPixelSize: maxPixelSize)
@@ -102,24 +117,34 @@ actor MediaLoader {
     ///
     /// The original is asked for only when the thumbnail is smaller than the cell and than the photo itself
     /// (`originalPixelSize`, its long side, when the archive knows it), and never once the server refused the
-    /// thumbnail. A file over `largestOriginal` (`originalBytes`, when the archive knows it) stays on its thumbnail
-    /// too. When the original does not load, the thumbnail stays and nothing fails.
+    /// thumbnail. A file over `largestOriginal` is not asked for when the archive knows its size (`originalBytes`),
+    /// and stops there when the size is unknown or wrong. When the original does not load, the thumbnail stays and
+    /// nothing fails.
     func photo(ref: String, key: String, maxPixelSize: Int, originalPixelSize: Int?, originalBytes: Int? = nil,
                show: @MainActor (UIImage) -> Void) async throws(MediaFailure) {
+        let started = purges
         var thumbnail: UIImage?
         do {
             let image = try await image(for: .thumbnail(size: .large, ref: ref, key: key), maxPixelSize: maxPixelSize)
             thumbnail = image
             await show(image)
         } catch .missing, .undecodable {
-            // The server made no thumbnail; the original can still be there.
+            // The original can still be there: an older server answers 404 for a preview it cannot make. If the 404
+            // means that this login lost the chat, the server checks that again and refuses the original too.
         }
         let wanted = min(maxPixelSize, originalPixelSize ?? .max)
-        if let thumbnail, thumbnail.longSide >= wanted || (originalBytes ?? 0) > Self.largestOriginal { return }
-        guard await startOriginal() else { throw .failed(.transport(.cancelled)) }
+        if let thumbnail, thumbnail.longSide >= wanted { return }
+        if let originalBytes, originalBytes > Self.largestOriginal {
+            if thumbnail == nil { throw .heldBack }
+            return
+        }
+        guard purges == started, await startOriginal() else { throw .failed(.transport(.cancelled)) }
         defer { finishOriginal() }
+        // The turn can come just before a purge, or before the cell goes away.
+        guard purges == started, !Task.isCancelled else { throw .failed(.transport(.cancelled)) }
         do {
-            await show(try await image(for: .media(ref: ref, key: key), maxPixelSize: maxPixelSize))
+            await show(try await image(for: .media(ref: ref, key: key), maxPixelSize: maxPixelSize,
+                                       limit: Self.largestOriginal))
         } catch {
             if thumbnail == nil { throw error }
         }
@@ -156,6 +181,7 @@ actor MediaLoader {
 
     /// Downloads an original file for Quick Look, into `tmp/Media/<ref>/<key>/<file name>`.
     func file(ref: String, key: String, fileName: String?) async throws(MediaFailure) -> URL {
+        if ended { throw .failed(.transport(.cancelled)) }
         do {
             return try await files.download(ref: ref, key: key, fileName: fileName, client: client)
         } catch {
@@ -163,11 +189,20 @@ actor MediaLoader {
         }
     }
 
-    /// Drops every decoded image and cancels every load. Part of the sign-out wipe.
+    /// Drops every decoded image and cancels every load, the originals still waiting for a turn too.
     func purge() {
+        purges += 1
+        for waiting in originalsWaiting { waiting.turn.resume(returning: false) }
+        originalsWaiting = []
         for flight in inFlight.values { flight.task.cancel() }
         inFlight = [:]
         images.removeAllObjects()
+    }
+
+    /// Purges, and loads nothing more. Part of the sign-out wipe.
+    func end() {
+        ended = true
+        purge()
     }
 
     /// Maps a load error, and tells the session store once a 401 arrives.
@@ -185,12 +220,17 @@ actor MediaLoader {
 
     /// The bytes of a media route and the `ETag` they were served with, through the session's HTTP cache.
     @concurrent
-    private static func fetch(_ request: URLRequest, session: URLSession) async throws -> (Data, String?) {
+    private static func fetch(_ request: URLRequest, session: URLSession, limit: Int?) async throws -> (Data, String?) {
+        try Task.checkCancellation()
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = if let limit { try await limitedData(for: request, session: session, limit: limit) }
+                else { try await session.data(for: request) }
+        } catch let failure as MediaFailure {
+            throw failure
         } catch {
+            if (error as? URLError)?.networkUnavailableReason == .constrained { throw MediaFailure.heldBack }
             throw APIError.from(transport: error)
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.transport(.badServerResponse) }
@@ -198,6 +238,22 @@ actor MediaLoader {
             throw APIError.from(status: http.statusCode, body: data)
         }
         return (data, http.value(forHTTPHeaderField: "ETag"))
+    }
+
+    /// The bytes of a request, stopped as soon as they pass `limit`. The archive's size can be missing or wrong.
+    private static func limitedData(for request: URLRequest, session: URLSession,
+                                    limit: Int) async throws -> (Data, URLResponse) {
+        let (bytes, response) = try await session.bytes(for: request)
+        // Ends the transfer when this throws; does nothing once all the bytes are here.
+        defer { bytes.task.cancel() }
+        guard response.expectedContentLength <= Int64(limit) else { throw MediaFailure.heldBack }
+        var data: [UInt8] = []
+        data.reserveCapacity(max(0, Int(response.expectedContentLength)))
+        for try await byte in bytes {
+            data.append(byte)
+            if data.count > limit { throw MediaFailure.heldBack }
+        }
+        return (Data(data), response)
     }
 
     /// Decodes straight to the size the screen needs, off the main actor.
@@ -289,7 +345,7 @@ extension MediaLoader {
         static func wipe() async {
             let old = loader
             loader = nil
-            await old?.purge()
+            await old?.end()
             FileStore.shared.wipe()
         }
     }

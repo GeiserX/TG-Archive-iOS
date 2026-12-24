@@ -45,7 +45,8 @@ struct MediaTile: View {
         } label: {
             Color.clear
                 // A deleted message keeps its picture, dimmed; the words on it stay readable.
-                .overlay { picture.opacity(message.isDeleted ? 0.62 : 1) }
+                // An edit can put another file under the same key; its URL then changes, and the old picture goes.
+                .overlay { picture.id(media.url).opacity(message.isDeleted ? 0.62 : 1) }
                 .overlay { if isVideo { playGlyph } }
                 // At the top: the time and its marks take the bottom edge, all of it at the largest text sizes.
                 .overlay(alignment: .topLeading) { badge }

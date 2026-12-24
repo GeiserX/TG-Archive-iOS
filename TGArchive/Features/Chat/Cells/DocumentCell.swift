@@ -106,7 +106,7 @@ struct DocumentCell: View {
         switch failure {
         case .downloadsOff: "media.downloadsOff"
         case .missing, .undecodable: "chat.file.missing"
-        case .sessionEnded, .failed: "media.failed"
+        case .sessionEnded, .heldBack, .failed: "media.failed"
         }
     }
 }

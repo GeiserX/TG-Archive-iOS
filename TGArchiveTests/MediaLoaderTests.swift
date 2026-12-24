@@ -130,32 +130,138 @@ struct MediaLoaderTests {
         #expect(await shown.sides == [320, 2400])
     }
 
-    @Test("Originals load a few at a time, and a photo that went away gives up its place")
-    func originalsAreBounded() async throws {
+    @Test("A photo without a thumbnail keeps the limit too: a known size over it is never asked for")
+    func largeWithoutThumbnail() async {
+        server.respond { $0.path.contains("/thumb") ? .init(status: 404) : .init(status: 200, body: Self.original) }
+        await #expect(throws: MediaFailure.heldBack) { try await shownSides(bytes: MediaLoader.largestOriginal + 1) }
+        #expect(server.requests.count == 1)
+    }
+
+    @Test("A file larger than the archive says, or of a size it does not know, stops at the limit",
+          arguments: [nil, 1000])
+    func wrongSize(bytes: Int?) async throws {
+        // A picture first, so a transfer nobody stops ends in a photo on screen. Twenty seconds in all.
+        let megabyte = Self.original + Data(count: 1024 * 1024 - Self.original.count)
+        server.respond { $0.path.contains("/thumb") ? .init(status: 200, body: Self.thumbnail)
+            : .init(status: 200, body: megabyte, repeats: 200) }
+        #expect(try await shownSides(bytes: bytes) == [320])
+        #expect(server.bodiesSent > 9)
+        try await Task.sleep(for: .milliseconds(500))
+        let sent = server.bodiesSent
+        #expect(sent < 200)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(server.bodiesSent == sent, "the transfer went on after the limit")
+    }
+
+    @Test("A size the server announces over the limit stops the transfer before the file")
+    func announcedSize() async {
         server.respond { $0.path.contains("/thumb") ? .init(status: 404)
-            : .init(status: 200, body: Self.original, delay: 0.8) }
+            : .init(status: 200, headers: ["Content-Length": "\(MediaLoader.largestOriginal + 1)"], body: Self.original) }
+        await #expect(throws: MediaFailure.heldBack) { try await shownSides() }
+    }
+
+    @Test("In Low Data Mode a thread loads no original on its own; opening the photo still does")
+    func lowDataMode() async throws {
+        server.respond { .init(status: 200, body: $0.path.contains("/thumb") ? Self.thumbnail : Self.original) }
         let loader = loader()
-        let keys = (1...6).map { "\($0)_photo" }
-        let loads = keys.map { key in
-            Task { try await loader.photo(ref: "r", key: key, maxPixelSize: 800, originalPixelSize: 1200) { _ in } }
+        try await loader.photo(ref: "r", key: "1_photo", maxPixelSize: 800, originalPixelSize: 1200) { _ in }
+        _ = try await loader.image(for: .media(ref: "r", key: "1_photo"), maxPixelSize: 4096)
+        #expect(server.requests.map(\.runsInLowDataMode) == [true, false, true])
+
+        // What the system answers then. Without a thumbnail the tile offers the photo; nothing is broken.
+        server.respond { $0.path.contains("/thumb") ? .init(status: 200, body: Self.thumbnail)
+            : .init(failure: .notConnectedToInternet, isLowDataMode: true) }
+        #expect(try await shownSides() == [320])
+        server.respond { $0.path.contains("/thumb") ? .init(status: 404)
+            : .init(failure: .notConnectedToInternet, isLowDataMode: true) }
+        await #expect(throws: MediaFailure.heldBack) { try await shownSides() }
+    }
+
+    /// Asks for photos without a thumbnail, one task each.
+    private func load(_ ids: ClosedRange<Int>, from loader: MediaLoader, into shown: Shown) -> [Task<Void, any Error>] {
+        ids.map { id in
+            Task {
+                try await loader.photo(ref: "r", key: "\(id)_photo", maxPixelSize: 800, originalPixelSize: 1200) {
+                    shown.sides.append($0.longSide)
+                }
+            }
         }
-        func originals() -> [String] { server.requests.map(\.path).filter { !$0.contains("/thumb") } }
-        for _ in 0..<200 where originals().count < 3 || server.requests.count < 9 {
+    }
+
+    private var originals: [String] { server.requests.map(\.path).filter { !$0.contains("/thumb") } }
+
+    /// Waits up to five seconds.
+    private func wait(until done: () async -> Bool) async throws {
+        for _ in 0..<1000 {
+            if await done() { return }
             try await Task.sleep(for: .milliseconds(5))
         }
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(originals().count == MediaLoader.originalsAtOnce)
+    }
 
-        // Two of the three that wait go away; the last one still gets its turn.
-        let waiting = zip(keys, loads).filter { key, _ in !originals().contains("/media/r/\(key)") }.map(\.1)
-        try #require(waiting.count == 3)
-        waiting[0].cancel()
-        waiting[1].cancel()
-        for load in loads { _ = await load.result }
-        #expect(originals().count == 4)
-        // Every place is free again.
-        try await loader.photo(ref: "r", key: "7_photo", maxPixelSize: 800, originalPixelSize: 1200) { _ in }
-        #expect(originals().count == 5)
+    @Test("Originals load a few at a time, and a photo that went away gives up its place, waiting or loading",
+          .timeLimit(.minutes(1)))
+    func originalsAreBounded() async throws {
+        server.respond { $0.path.contains("/thumb") ? .init(status: 404)
+            : .init(status: 200, body: Self.original, delay: 2) }
+        let loader = loader()
+        let first = Shown()
+        let loads = load(1...6, from: loader, into: first)
+        try await wait { originals.count >= 3 && server.requests.count >= 9 }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(originals.count == 3)
+        let begun = originals
+        let started = { (id: Int) in begun.contains("/media/r/\(id)_photo") }
+        let gone = (1...6).filter { !started($0) }.prefix(2) + (1...6).filter(started).prefix(1)
+        for id in gone { loads[id - 1].cancel() }
+        for id in 1...6 {
+            let result = await loads[id - 1].result
+            if gone.contains(id) {
+                #expect(throws: MediaFailure.failed(.transport(.cancelled)), "\(id)") { try result.get() }
+            } else {
+                #expect(throws: Never.self, "\(id)") { try result.get() }
+            }
+        }
+        #expect(originals.count == 4)
+        #expect(await first.sides == [800, 800, 800])
+
+        // Every place is free again: three more start before any of them ends.
+        let second = Shown()
+        let more = load(7...9, from: loader, into: second)
+        try await wait { let ended = await !second.sides.isEmpty; return ended || originals.count >= 7 }
+        #expect(await second.sides.isEmpty)
+        #expect(originals.count == 7)
+        for load in more { try await load.value }
+    }
+
+    @Test("A purge under load stops every photo, and those that waited for a turn never start",
+          .timeLimit(.minutes(1)))
+    func purgeUnderLoad() async throws {
+        server.respond { $0.path.contains("/thumb") ? .init(status: 404)
+            : .init(status: 200, body: Self.original, delay: 0.5) }
+        let loader = loader()
+        let shown = Shown()
+        let loads = load(1...8, from: loader, into: shown)
+        try await wait { originals.count >= 3 && server.requests.count >= 11 }
+        try await Task.sleep(for: .milliseconds(100))
+        await loader.purge()
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(originals.count == 3)
+        for load in loads {
+            let result = await load.result
+            #expect(throws: MediaFailure.failed(.transport(.cancelled))) { try result.get() }
+        }
+        #expect(await shown.sides.isEmpty)
+
+        // Clearing the cache keeps the session, so the next photo loads. After a sign-out nothing does.
+        for load in load(9...11, from: loader, into: shown) { try await load.value }
+        #expect(await shown.sides == [800, 800, 800])
+        let asked = server.requests.count
+        await loader.end()
+        for load in load(12...13, from: loader, into: shown) { _ = await load.result }
+        await #expect(throws: MediaFailure.failed(.transport(.cancelled))) {
+            try await loader.file(ref: "r", key: "14_document", fileName: nil)
+        }
+        #expect(server.requests.count == asked)
     }
 
     @Test("Every load asks the server again, so its access checks run each time")

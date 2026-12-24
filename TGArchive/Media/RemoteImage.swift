@@ -134,6 +134,7 @@ struct MediaStatusTile: View {
         switch failure {
         case .downloadsOff: "arrow.down.circle.dotted"
         case .missing, .undecodable: "photo"
+        case .heldBack: "arrow.down.circle"
         case .sessionEnded, .failed: "exclamationmark.triangle"
         }
     }
@@ -142,6 +143,7 @@ struct MediaStatusTile: View {
         switch failure {
         case .downloadsOff: "media.downloadsOff"
         case .missing, .undecodable: "media.missing"
+        case .heldBack: "media.heldBack"
         case .sessionEnded, .failed: "media.failed"
         }
     }

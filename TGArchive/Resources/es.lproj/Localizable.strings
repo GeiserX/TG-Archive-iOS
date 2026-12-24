@@ -196,6 +196,7 @@
 /* Image tiles when an image does not load. */
 "media.downloadsOff" = "Las descargas están desactivadas para este acceso";
 "media.missing" = "Sin vista previa";
+"media.heldBack" = "Toca para cargar";
 "media.failed" = "No se pudo cargar";
 
 /* The thread (a chat's messages). */

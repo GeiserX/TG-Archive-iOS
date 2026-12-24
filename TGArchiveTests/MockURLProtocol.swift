@@ -11,8 +11,12 @@ final class MockServer: Sendable {
         var body = Data()
         /// When set, the request fails with this transport error instead of answering.
         var failure: URLError.Code?
+        /// With `failure`: the system kept the request off the network because of Low Data Mode.
+        var isLowDataMode = false
         /// Seconds before the answer. Unlike a sleep in the handler, it lets other requests in meanwhile.
         var delay: TimeInterval = 0
+        /// How many times the body is sent, 0.1 s apart, until the app stops the transfer.
+        var repeats = 1
 
         static func json(_ text: String, status: Int = 200, headers: [String: String] = [:]) -> Response {
             Response(status: status, headers: headers.merging(["Content-Type": "application/json"]) { a, _ in a },
@@ -36,6 +40,7 @@ final class MockServer: Sendable {
         let query: [String: String]
         let headers: [String: String]
         let body: Data?
+        let runsInLowDataMode: Bool
 
         var cookie: String? { headers.first { $0.key.caseInsensitiveCompare("Cookie") == .orderedSame }?.value }
     }
@@ -45,6 +50,10 @@ final class MockServer: Sendable {
     let host: String
     let address: ServerAddress
     private let state: Mutex<(handler: Handler, requests: [Recorded])>
+    /// How many bodies went out, repeats included.
+    private let sent = Mutex(0)
+    var bodiesSent: Int { sent.withLock { $0 } }
+    fileprivate func countBody() { sent.withLock { $0 += 1 } }
 
     init(prefix: String = "", handler: @escaping Handler = { _ in Response(status: 404) }) {
         host = "t\(UUID().uuidString.lowercased().prefix(12)).mock.invalid"
@@ -109,15 +118,21 @@ final class MockURLProtocol: URLProtocol {
             path: components?.percentEncodedPath ?? url.path(),
             query: query,
             headers: request.allHTTPHeaderFields ?? [:],
-            body: request.httpBody ?? request.httpBodyStream.map(Self.read)
+            body: request.httpBody ?? request.httpBodyStream.map(Self.read),
+            runsInLowDataMode: request.allowsConstrainedNetworkAccess
         )
         let response = server.handle(recorded)
         if let failure = response.failure {
-            client?.urlProtocol(self, didFailWithError: URLError(failure))
+            client?.urlProtocol(self, didFailWithError: URLError(failure, userInfo: response.isLowDataMode
+                ? [NSURLErrorNetworkUnavailableReasonKey: URLError.NetworkUnavailableReason.constrained.rawValue] : [:]))
             return
         }
         let http = HTTPURLResponse(url: url, statusCode: response.status, httpVersion: "HTTP/1.1",
                                    headerFields: response.headers)!
+        if response.repeats > 1 {
+            client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+            return send(response.body, times: response.repeats, from: server)
+        }
         guard response.delay > 0 else { return answer(http, body: response.body) }
         // The timer runs on the loading thread, where the client expects its calls.
         let timer = Timer(timeInterval: response.delay, repeats: false) { [weak self] _ in
@@ -128,6 +143,20 @@ final class MockURLProtocol: URLProtocol {
     }
 
     private var timer: Timer?
+
+    private func send(_ body: Data, times: Int, from server: MockServer) {
+        client?.urlProtocol(self, didLoad: body)
+        server.countBody()
+        guard times > 1 else {
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        let timer = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in
+            self?.send(body, times: times - 1, from: server)
+        }
+        self.timer = timer
+        RunLoop.current.add(timer, forMode: .common)
+    }
 
     private func answer(_ http: HTTPURLResponse, body: Data) {
         client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)

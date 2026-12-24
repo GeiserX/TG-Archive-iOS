@@ -196,6 +196,7 @@
 /* Image tiles when an image does not load. */
 "media.downloadsOff" = "Downloads are off for this login";
 "media.missing" = "No preview";
+"media.heldBack" = "Tap to load";
 "media.failed" = "Couldn't load";
 
 /* The thread (a chat's messages). */
