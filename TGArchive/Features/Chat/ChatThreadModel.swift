@@ -71,6 +71,12 @@ final class ChatThreadModel {
         await load(.first, newest: true)
     }
 
+    /// The load that failed is the page above.
+    var olderFailed: Bool { error != nil && failed == .older }
+
+    /// Clears the error, so the pages can be asked for again.
+    func forgetError() { error = nil }
+
     /// Repeats the load that failed.
     func retry() async {
         guard loading == nil else { return }
@@ -98,7 +104,7 @@ final class ChatThreadModel {
                 guard !Task.isCancelled else { return }
                 if let row { chat = row }
                 window = fromAnchor
-                    ? MessageWindow(anchored: page.messages, full: isFull(page))
+                    ? MessageWindow(anchored: page.messages)
                     : MessageWindow(newest: page.messages, full: isFull(page))
                 loaded = true
             case .older:

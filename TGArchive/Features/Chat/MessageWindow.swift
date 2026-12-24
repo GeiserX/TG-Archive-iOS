@@ -22,10 +22,11 @@ struct MessageWindow: Equatable, Sendable {
     }
 
     /// The page that holds an anchor and the messages before it. Newer messages are assumed until a page
-    /// of them comes back short.
-    init(anchored page: [Message], full: Bool) {
+    /// of them comes back short. Older ones are assumed too: the page is cut by id, so a short one does not say
+    /// that no message with a higher id has an earlier date.
+    init(anchored page: [Message]) {
         merge(page)
-        hasOlder = full
+        hasOlder = !page.isEmpty
         hasNewer = true
     }
 

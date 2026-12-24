@@ -57,3 +57,58 @@ struct ThreadViewportTests {
         return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
     }
 }
+
+@MainActor
+@Suite("Older page pin")
+struct OlderPagePinTests {
+    private func row(_ message: Int, top: CGFloat = 80, height: CGFloat = 100) -> OlderPagePin.Row {
+        .init(message: message, top: top, height: height, viewHeight: 700)
+    }
+
+    @Test("It holds the best row drawn now, and none as high as the view while another can do it")
+    func choice() {
+        let pin = OlderPagePin()
+        pin.measure(1, at: row(1), layout: 0)
+        pin.measure(2, at: row(2, height: 700.4), layout: 0)
+        pin.hold([2, 1])
+        #expect(pin.held?.message == 1, "a row as high as the view cannot go back to where it was")
+        pin.measure(2, at: row(2), layout: 0)
+        pin.hold([2, 1])
+        #expect(pin.held?.message == 2)
+        pin.measure(2, at: nil, layout: 0)
+        pin.hold([2, 1])
+        #expect(pin.held?.message == 1, "the row held is no longer drawn")
+    }
+
+    @Test("A new scroll view starts with no row, and the old one is not heard")
+    func layouts() {
+        let pin = OlderPagePin()
+        pin.measure(1, at: row(1), layout: 0)
+        pin.measure(2, at: row(2), layout: 1)
+        pin.measure(1, at: row(1), layout: 0)
+        pin.measure(2, at: nil, layout: 0)
+        pin.hold([1, 2])
+        #expect(pin.held?.message == 2)
+    }
+
+    @Test("A thread that moves without a scroll phase, as after a tap on the status bar, is not at rest")
+    func motionWithoutAPhase() async throws {
+        let pin = OlderPagePin()
+        #expect(pin.isResting)
+        pin.moved()
+        #expect(!pin.isStill)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(pin.isStill)
+        pin.isResting = false
+        #expect(!pin.isStill)
+    }
+
+    @Test("The anchor puts the row's bottom back, whatever its new height")
+    func anchor() {
+        let row = row(1, top: 80, height: 100)
+        for height in [60.0, 100, 900] {
+            let top = row.anchor(height: height).y * (700 - height)
+            #expect(abs(top + height - 180) < 0.001)
+        }
+    }
+}

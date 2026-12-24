@@ -163,59 +163,211 @@ struct ThreadPictureTests {
           arguments: [0, 1.5], [false, true])
     func olderPageKeepsThePlace(delay: TimeInterval, splitsAnAlbum: Bool) async throws {
         // Page by page 151 to 200, then 101 to 150. The first page can start with the last photos of an album.
-        let album = splitsAnAlbum ? 146...153 : 0...0
-        let mayAnswer = Mutex(false)
-        let server = MockServer { request in
-            switch request.path {
-            case "/api/auth/check":
-                return .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#)
-            case "/api/chats/r/messages":
-                let before = request.query["before_id"].flatMap { Int($0) } ?? 201
-                let page = (max(1, before - 50)..<before).reversed().map { id in
-                    let line = id == 155 ? "🟥🟥🟥" : String(repeating: "Message \(id) ", count: 1 + id % 7)
-                    let media = album.contains(id)
-                        ? #", "raw_data": {"grouped_id": "77"}, "media": {"id": "\#(id)_photo", "type": "photo", "url": "/media/r/\#(id)_photo", "width": 600, "height": 400}"#
-                        : #", "text": "\#(line)""#
-                    return #"{"id": \#(id), "date": "2026-02-01T1\#(id / 60):\#(String(format: "%02d", id % 60)):00Z", "sender_id": 1\#(media)}"#
+        let thread = try await LongThread(self, delay: delay, album: splitsAnAlbum ? 146...153 : nil)
+        defer { thread.window.isHidden = true }
+        let (before, after) = try await thread.pullUp()
+        #expect(thread.asked == 1, "one pull asked for \(thread.asked) pages")
+        #expect(before.height > 10 && after.height > 10, "the reader lost their message")
+        #expect(abs(after.midY - before.midY) <= 1, "the message moved from \(before) to \(after)")
+        #expect(try await thread.findsAnOlderMessage(), "no older message is above")
+    }
+
+    @Test("An older page moves nothing when the first message is taller than the screen")
+    func olderPageAboveATallMessage() async throws {
+        // It has a mark every screen or so. The page above takes its day header.
+        let thread = try await LongThread(self, delay: 1.5, marked: 151, lines: 90)
+        defer { thread.window.isHidden = true }
+        let (before, after) = try await thread.pullUp(inSteps: true)
+        #expect(thread.asked == 1, "the page above was asked for \(thread.asked) times")
+        #expect(before.height > 10 && after.height > 10, "the reader lost their message")
+        #expect(abs(after.midY - before.midY) <= 1, "the message moved from \(before) to \(after)")
+        #expect(try await thread.findsAnOlderMessage(), "no older message is above")
+    }
+
+    @Test("Retry after an older page failed keeps the place like any older page")
+    func retryKeepsThePlace() async throws {
+        let thread = try await LongThread(self, delay: 2.5, failures: 1)
+        defer { thread.window.isHidden = true }
+        _ = try await thread.pullUp()
+        #expect(thread.asked == 1)
+        try thread.tap(String(localized: "banner.retry"))
+        // The banner goes, and the thread takes its new size, before the answer comes.
+        try await Task.sleep(for: .seconds(2.3))
+        let height = thread.scroll.contentSize.height
+        let before = try thread.mark()
+        for _ in 0..<60 where thread.scroll.contentSize.height < height + 500 { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .seconds(1))
+        let after = try thread.mark()
+        #expect(before.height > 10 && after.height > 10, "the reader lost their message")
+        #expect(abs(after.midY - before.midY) <= 1, "the message moved from \(before) to \(after)")
+        #expect(try await thread.findsAnOlderMessage(), "no older message is above")
+    }
+
+    @Test("An empty last page moves nothing: the line that says the chat starts here takes the spinner's place",
+          arguments: [UIContentSizeCategory.large, .accessibilityLarge])
+    func emptyLastPageKeepsThePlace(textSize: UIContentSizeCategory) async throws {
+        let thread = try await LongThread(self, delay: 1.5, oldest: 151, marked: 152, textSize: textSize)
+        defer { thread.window.isHidden = true }
+        let (before, after) = try await thread.pullUp(inSteps: true)
+        #expect(thread.asked == 1)
+        #expect(before.height > 10 && after.height > 10, "the reader lost their message")
+        #expect(abs(after.midY - before.midY) <= 1, "the message moved from \(before) to \(after)")
+        #expect(thread.element(String(localized: "chat.start")) != nil, "nothing says that the chat starts here")
+    }
+
+    /// A thread of 200 one-line messages on a screen of its own, one of them marked red and one older one blue.
+    @MainActor
+    private final class LongThread {
+        let window: UIWindow
+        private let server: MockServer
+        private let host: UIViewController
+        private let store: SessionStore
+        private let gate = Gate()
+        private var early = 0
+
+        private final class Gate: Sendable {
+            let isOpen = Mutex(false)
+            let failures = Mutex(0)
+        }
+
+        init(_ suite: ThreadPictureTests, delay: TimeInterval, failures: Int = 0, album: ClosedRange<Int>? = nil,
+             oldest: Int = 1, marked: Int = 155, lines: Int = 1, textSize: UIContentSizeCategory = .large) async throws {
+            // SwiftUI makes the elements `element` looks for only while an assistive app or a UI test asks.
+            if let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
+               let enable = dlsym(library, "_AXSSetAutomationEnabled") {
+                unsafeBitCast(enable, to: (@convention(c) (Int32) -> Void).self)(1)
+            }
+            let gate = gate
+            gate.failures.withLock { $0 = failures }
+            server = MockServer { request in
+                switch request.path {
+                case "/api/auth/check":
+                    return .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#)
+                case "/api/chats/r/messages":
+                    let before = request.query["before_id"].flatMap { Int($0) } ?? 201
+                    let isOpen = gate.isOpen.withLock { $0 }
+                    if before < 201, isOpen, gate.failures.withLock({ left in left -= 1; return left >= 0 }) {
+                        return .json(#"{"detail": "Database not available"}"#, status: 503)
+                    }
+                    let page = (max(oldest, before - 50)..<before).reversed().map { id in
+                        let line = id == marked
+                            ? (0..<lines).map { $0 % 30 == 0 ? "🟥🟥🟥" : "Line" }.joined(separator: "\\n")
+                            : id == 144 ? "🟦🟦🟦" : String(repeating: "Message \(id) ", count: 1 + id % 7)
+                        let media = album?.contains(id) == true
+                            ? #", "raw_data": {"grouped_id": "77"}, "media": {"id": "\#(id)_photo", "type": "photo", "url": "/media/r/\#(id)_photo", "width": 600, "height": 400}"#
+                            : #", "text": "\#(line)""#
+                        return #"{"id": \#(id), "date": "2026-02-01T1\#(id / 60):\#(String(format: "%02d", id % 60)):00Z", "sender_id": 1\#(media)}"#
+                    }
+                    return .init(status: 200, headers: ["Content-Type": "application/json"],
+                                 body: Data("[\(page.joined(separator: ","))]".utf8),
+                                 delay: before == 201 ? 0 : isOpen ? delay : 60)
+                case let path where path.hasSuffix("_photo"):
+                    return .init(status: 200, body: ThreadPictureTests.photo(.green))
+                default:
+                    return .json(#"{"detail": "Not found"}"#, status: 404)
                 }
-                return .init(status: 200, headers: ["Content-Type": "application/json"],
-                             body: Data("[\(page.joined(separator: ","))]".utf8),
-                             delay: before == 201 ? 0 : mayAnswer.withLock { $0 } ? delay : 60)
-            case let path where path.hasSuffix("_photo"):
-                return .init(status: 200, body: Self.photo(.green))
-            default:
-                return .json(#"{"detail": "Not found"}"#, status: 404)
+            }
+            let (store, session) = try await suite.session(server)
+            self.store = store
+            host = UIHostingController(rootView: ChatView(session: session, ref: "r", title: "Long").environment(store))
+            window = try suite.window(host, size: CGSize(width: 375, height: 700))
+            window.traitOverrides.preferredContentSizeCategory = textSize
+            try await Task.sleep(for: .seconds(1.5))
+            // While it opens, a thread can ask for the page above for a moment and give it up.
+            early = requests
+            gate.isOpen.withLock { $0 = true }
+        }
+
+        private var requests: Int {
+            server.requests(to: "/api/chats/r/messages").count { $0.query["before_id"] != nil }
+        }
+
+        /// How many pages above it asked for since it opened.
+        var asked: Int { requests - early }
+
+        /// The thread gets a new scroll view with every change of size.
+        var scroll: UIScrollView { ThreadPictureTests.scrollView(in: host.view)! }
+
+        func mark() throws -> CGRect { try Pixels(window).bounds { $0.r > 0.6 && $0.g < 0.35 && $0.b < 0.35 } }
+
+        /// Where a scroll up comes to rest. The offset only falls on the way; a page above makes it jump.
+        @MainActor
+        private final class Rest {
+            private(set) var offset: CGFloat
+            private(set) var isOver = false
+            private var watch: NSKeyValueObservation?
+
+            init(_ scroll: UIScrollView) {
+                offset = scroll.contentOffset.y
+                watch = scroll.observe(\.contentOffset) { [weak self] scroll, _ in
+                    MainActor.assumeIsolated {
+                        guard let self, !self.isOver else { return }
+                        if scroll.contentOffset.y > self.offset + 300 { self.isOver = true } else { self.offset = scroll.contentOffset.y }
+                    }
+                }
             }
         }
-        let (store, session) = try await session(server)
-        let host = UIHostingController(rootView: ChatView(session: session, ref: "r", title: "Long").environment(store))
-        let window = try window(host, size: CGSize(width: 375, height: 700))
-        defer { window.isHidden = true }
-        func mark() throws -> CGRect { try Pixels(window).bounds { $0.r > 0.6 && $0.g < 0.35 && $0.b < 0.35 } }
-        func asked() -> Int { server.requests(to: "/api/chats/r/messages").count { $0.query["before_id"] != nil } }
-        try await Task.sleep(for: .seconds(1.5))
-        // While it opens, a thread can ask for the page above for a moment and give it up.
-        let early = asked()
-        mayAnswer.withLock { $0 = true }
 
-        // In motion all the way up, as a finger leaves a thread.
-        let scroll = try #require(Self.scrollView(in: host.view))
-        let top = -scroll.adjustedContentInset.top
-        for _ in 0..<60 where asked() == early || (delay > 0 && scroll.contentOffset.y > top + 1) {
-            scroll.setContentOffset(CGPoint(x: 0, y: max(top, scroll.contentOffset.y - 400)), animated: true)
-            try await Task.sleep(for: .milliseconds(asked() == early ? 100 : 350))
+        private func olderMark() throws -> CGRect { try Pixels(window).bounds { $0.r < 0.45 && $0.g < 0.75 && $0.b > 0.8 } }
+
+        /// Scrolls to the top in motion all the way, as a finger leaves a thread, and waits for the page above. Where
+        /// the marked message is when the scroll comes to rest, and where it is once the page is in: a page that is
+        /// there at once leaves no time to look between the two.
+        /// With `inSteps` it jumps instead: near a tall row the stack corrects its guess at every touch of the top, and a
+        /// scroll in motion takes many tries to get there.
+        func pullUp(inSteps: Bool = false) async throws -> (before: CGRect, after: CGRect) {
+            let scroll = scroll
+            let top = -scroll.adjustedContentInset.top
+            // Step by step from where it is: the stack corrects its guess of the rows above on the way, and the offset with it.
+            for _ in 0..<(inSteps ? 300 : 120) where asked == 0 || scroll.contentOffset.y > top + 1 {
+                let target = max(top, scroll.contentOffset.y - 400)
+                scroll.setContentOffset(CGPoint(x: 0, y: target), animated: !inSteps)
+                try await Task.sleep(for: .milliseconds(inSteps ? 40 : 100))
+            }
+            let rest = Rest(scroll)
+            var before = CGRect.null
+            var resting = rest.offset
+            let end = ContinuousClock.now + .seconds(4)
+            while !rest.isOver, ContinuousClock.now < end {
+                let offset = scroll.contentOffset.y
+                let seen = try mark()
+                // An empty page adds the start line and moves the thread by points at most, so nothing jumps.
+                if element(String(localized: "chat.start")) != nil { break }
+                resting = rest.offset
+                if !rest.isOver, seen.height > 10, seen.minY > 1, seen.maxY < 699 { before = seen.offsetBy(dx: 0, dy: offset) }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            before = before.offsetBy(dx: 0, dy: -(rest.isOver ? rest.offset : resting))
+            try await Task.sleep(for: .seconds(1))
+            return (before, try mark())
         }
-        let height = scroll.contentSize.height
-        // A slow answer leaves time to see where the message is before the page comes.
-        let before = delay > 0 ? try mark() : nil
-        for _ in 0..<50 where scroll.contentSize.height < height + 500 { try await Task.sleep(for: .milliseconds(100)) }
-        try await Task.sleep(for: .seconds(1))
-        #expect(asked() == early + 1, "one pull asked for \(asked() - early) pages")
-        let after = try mark()
-        #expect(after.height > 10, "the reader lost their message")
-        if let before {
-            #expect(before.height > 10)
-            #expect(abs(after.midY - before.midY) <= 1, "the message moved from \(before) to \(after)")
+
+        /// Whether a message of the page above is there, a little above what the screen shows.
+        func findsAnOlderMessage() async throws -> Bool {
+            guard try olderMark().height < 10 else { return false }
+            for _ in 0..<60 {
+                scroll.setContentOffset(CGPoint(x: 0, y: max(-scroll.adjustedContentInset.top, scroll.contentOffset.y - 100)), animated: false)
+                try await Task.sleep(for: .milliseconds(50))
+                if try olderMark().height > 10 { return true }
+            }
+            return false
+        }
+
+        func tap(_ label: String) throws {
+            let element = try #require(element(label), "no \(label)")
+            #expect(element.accessibilityActivate())
+        }
+
+        /// Found by its words, as VoiceOver finds it.
+        func element(_ label: String) -> NSObject? {
+            func find(in object: NSObject, depth: Int) -> NSObject? {
+                if object.accessibilityLabel == label { return object }
+                guard depth < 60 else { return nil }
+                var children = (object.accessibilityElements ?? []).compactMap { $0 as? NSObject }
+                if let view = object as? UIView { children += view.subviews }
+                return children.lazy.compactMap { find(in: $0, depth: depth + 1) }.first
+            }
+            return find(in: window, depth: 0)
         }
     }
 

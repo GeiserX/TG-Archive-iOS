@@ -73,7 +73,7 @@ struct MessageWindowTests {
 
     @Test("An anchored window has newer messages until a newer page comes back short")
     func anchoredNewer() throws {
-        var window = MessageWindow(anchored: try ThreadFixture.messages("messages-anchored-before"), full: true)
+        var window = MessageWindow(anchored: try ThreadFixture.messages("messages-anchored-before"))
         #expect(window.hasNewer)
         #expect(window.hasOlder)
         #expect(window.messages.last?.id == 1255)
@@ -198,6 +198,24 @@ struct ChatThreadModelTests {
         #expect(server.requests(to: Self.messagesPath).last?.query == ["limit": "50", "after_id": "1255"])
         #expect(!model.window.hasNewer)
         #expect(model.window.messages.last?.id == 1275)
+    }
+
+    @Test("A short page before an anchor is not the start of the chat until the server says so")
+    func anchoredStart() async throws {
+        // Message 9 was imported late: a higher id than the anchor's, and an earlier date than any other.
+        server.respond { request in
+            guard request.path == Self.messagesPath else { return .json(#"{"detail": "Not Found"}"#, status: 404) }
+            return request.query["before_date"] == nil
+                ? .json(#"[{"id": 5, "date": "2026-02-02T10:00:00Z"}, {"id": 4, "date": "2026-02-01T10:00:00Z"}]"#)
+                : .json(#"[{"id": 9, "date": "2025-02-01T10:00:00Z"}]"#)
+        }
+        let model = model(anchor: 5)
+        await model.open()
+        #expect(model.window.messages.map(\.id) == [4, 5])
+        #expect(model.window.hasOlder, "it says that the chat starts at message 4")
+        await model.loadOlder()
+        #expect(model.window.messages.map(\.id) == [9, 4, 5])
+        #expect(!model.window.hasOlder)
     }
 
     @Test("Jump to latest leaves the anchor for the newest page")

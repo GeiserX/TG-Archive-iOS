@@ -17,6 +17,7 @@ struct ThreadRow: Identifiable, Equatable, Sendable {
     var isAlbum: Bool { messages.count > 1 }
     /// The message whose sender, reply and time the row shows.
     var first: Message { messages[0] }
+    var last: Message { messages[messages.count - 1] }
     /// The one message of an album with a text, else the first.
     var captioned: Message { messages.first { $0.text?.nonBlank != nil } ?? messages[0] }
     /// The one message of an album with reactions, else the first.
