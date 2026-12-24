@@ -20,6 +20,7 @@ final class ViewerTests: DemoTestCase {
             let title = row.label
             row.tap()
             let top = scrollThreadToTop()
+            XCTAssertTrue(element("chat.start").isHittable, "nothing says that \(title) starts here")
             if let expected = oldest.first(where: { title.contains($0.key) })?.value {
                 XCTAssertEqual(top, expected, "\(title) did not page back to its first message")
                 checked += 1

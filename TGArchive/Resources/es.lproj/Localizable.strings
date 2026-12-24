@@ -201,6 +201,8 @@
 
 /* The thread (a chat's messages). */
 "chat.empty" = "Sin mensajes";
+"chat.start" = "Inicio de este chat en el archivo";
+"chat.start.topic" = "Inicio de este tema en el archivo";
 "chat.day.today" = "Hoy";
 "chat.deleted" = "Eliminado en Telegram";
 "chat.edited" = "editado";

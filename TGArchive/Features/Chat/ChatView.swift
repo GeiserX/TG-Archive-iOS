@@ -132,6 +132,8 @@ struct ChatView: View {
                 if model.window.hasOlder {
                     pageSpinner
                         .task(id: model.window.messages.first?.id) { await loadOlder() }
+                } else if !rows.isEmpty {
+                    startLine
                 }
                 ForEach(rows) { row in
                     MessageRow(row: row, context: context, showsSenders: model.showsSenders, topicID: model.topicID,
@@ -179,6 +181,18 @@ struct ChatView: View {
     /// first message, so every scroll asks again.
     private func rowID(of messageID: Int) -> Int? {
         model.window.rowID(of: messageID, noDownload: context.noDownload)
+    }
+
+    /// Nothing older: the chat, or the topic, starts here.
+    private var startLine: some View {
+        Text(LocalizedStringKey(model.topicID == nil ? "chat.start" : "chat.start.topic"))
+            .font(.footnote)
+            .foregroundStyle(Color.bubbleMeta)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+            .accessibilityIdentifier("chat.start")
     }
 
     private var pageSpinner: some View {

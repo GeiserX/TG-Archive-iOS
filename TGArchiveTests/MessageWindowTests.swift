@@ -392,6 +392,22 @@ struct MessageContentTests {
         #expect(!hidden.isEdited)
     }
 
+    @Test("A day heading has its year when it is not this year's")
+    func dayHeadings() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 2, hour: 9)))
+        func title(_ year: Int, _ month: Int, _ day: Int) throws -> String {
+            DayHeader.title(for: try #require(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 9))),
+                            now: now, calendar: calendar)
+        }
+        #expect(try title(2025, 11, 8).contains("2025"))
+        #expect(try !title(2026, 1, 20).contains("2026"))
+        #expect(try title(2025, 11, 8).contains("8"))
+        // Close to midnight on New Year: the names win over the year.
+        #expect(try !title(2026, 1, 1).contains("2026"))
+    }
+
     @Test("Durations, file names and transcripts read as the cells show them")
     func cellText() throws {
         #expect(MediaFrame.duration(14) == "0:14")
