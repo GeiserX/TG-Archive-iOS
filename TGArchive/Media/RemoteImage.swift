@@ -45,6 +45,8 @@ struct RemoteImage<Content: View, Placeholder: View>: View {
             let loader = MediaLoader.current(for: session, in: store)
             do {
                 let image = try await loader.image(for: endpoint, maxPixelSize: maxPixelSize)
+                // Cancelled for a replaced file, it can still end after the new one's load.
+                guard !Task.isCancelled else { return }
                 loaded = (endpoint, image)
             } catch {
                 let mapped = error as? MediaFailure ?? .failed(APIError.from(transport: error))
