@@ -36,7 +36,14 @@ enum SessionError: Error, Equatable, Sendable {
     case wrongCredentials
     /// `/auth/token` answered 401: the share link is invalid, revoked or expired.
     case invalidLink
+    /// The app guessed https for a local address typed without http:// or https://, and nothing answered.
+    case nothingOverHTTPS
     case api(APIError)
+
+    /// The sentence for the server page, where the address itself can be wrong.
+    var connectMessage: String {
+        if case let .api(error) = self { error.connectMessage } else { message }
+    }
 
     var message: String {
         switch self {
@@ -47,6 +54,7 @@ enum SessionError: Error, Equatable, Sendable {
         case .noServer: String(localized: "session.error.invalidAddress")
         case .wrongCredentials: String(localized: "session.error.wrongCredentials")
         case .invalidLink: String(localized: "session.error.invalidLink")
+        case .nothingOverHTTPS: String(localized: "connect.error.noHTTPS")
         case let .api(error): error.message
         }
     }
@@ -198,6 +206,9 @@ final class SessionStore {
         } catch {
             switch error {
             case .decoding, .notFound: throw .api(.notAnArchiveServer)
+            // Never tried over http instead: a password would then go unprotected without the user's choice.
+            case .transport where !parsed.hasScheme && parsed.address.allowsPlainHTTP
+                && !error.isCertificate && !error.isCancellation: throw .nothingOverHTTPS
             default: throw .api(error)
             }
         }

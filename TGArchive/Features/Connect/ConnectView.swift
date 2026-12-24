@@ -54,7 +54,7 @@ struct ConnectView: View {
         }
     }
 
-    private var errorMessage: String? { model.error?.message }
+    private var errorMessage: String? { model.error?.connectMessage }
 
     /// Retrying makes sense for a failed probe, not for a server that needs setting up first.
     private var retry: (() -> Void)? {

@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// The address of one archive server: scheme, host, optional port and optional path prefix, with no trailing
 /// slash. The app builds every URL under it, so a server behind a reverse proxy at `/archive` works.
@@ -10,6 +11,8 @@ struct ServerAddress: Hashable, Sendable, Codable {
         let address: ServerAddress
         /// The token of a pasted share link (`.../#token=VALUE`), exactly as written.
         let token: String?
+        /// The text began with http:// or https://. Without one, https is a guess.
+        let hasScheme: Bool
     }
 
     /// The host as shown to the user ("where the password goes").
@@ -22,6 +25,24 @@ struct ServerAddress: Hashable, Sendable, Codable {
     }
 
     var isHTTPS: Bool { baseURL.scheme == "https" }
+
+    /// iOS lets the app use plain http here (`NSAllowsLocalNetworking`): a name without a dot, one under `.local`,
+    /// or an address in a private range. Not `.lan`, `.home.arpa` or a VPN's 100.64.0.0/10.
+    var allowsPlainHTTP: Bool {
+        var host = (baseURL.host(percentEncoded: false) ?? "").lowercased()
+        if host.hasSuffix(".") { host.removeLast() }
+        if let ip = IPv4Address(host) {
+            let bytes = [UInt8](ip.rawValue)
+            return switch (bytes[0], bytes[1]) {
+            case (10, _), (127, _), (192, 168), (169, 254), (172, 16...31): true
+            default: false
+            }
+        }
+        if let ip = IPv6Address(host) {
+            return ip.isLoopback || ip.isLinkLocal || ip.isUniqueLocal
+        }
+        return !host.isEmpty && (!host.contains(".") || host.hasSuffix(".local"))
+    }
 
     /// Accepts `host`, `host:8000`, `http(s)://host[:port][/prefix]` and a share link
     /// `https://host[/prefix]/#token=VALUE`. The scheme defaults to https. Returns nil for anything else.
@@ -41,7 +62,8 @@ struct ServerAddress: Hashable, Sendable, Codable {
         }
 
         let lowered = rest.lowercased()
-        if lowered.hasPrefix("http://") || lowered.hasPrefix("https://") {
+        let hasScheme = lowered.hasPrefix("http://") || lowered.hasPrefix("https://")
+        if hasScheme {
             // Kept as typed; the scheme is lowercased below.
         } else if rest.contains("://") {
             return nil
@@ -62,7 +84,7 @@ struct ServerAddress: Hashable, Sendable, Codable {
         while path.hasSuffix("/") { path.removeLast() }
         components.percentEncodedPath = path
         guard let url = components.url else { return nil }
-        return Parsed(address: ServerAddress(baseURL: url), token: token)
+        return Parsed(address: ServerAddress(baseURL: url), token: token, hasScheme: hasScheme)
     }
 
     init(baseURL: URL) {

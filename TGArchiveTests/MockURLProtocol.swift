@@ -63,9 +63,9 @@ final class MockServer: Sendable {
     var bodiesSent: Int { sent.withLock { $0 } }
     fileprivate func countBody() { sent.withLock { $0 += 1 } }
 
-    init(prefix: String = "", handler: @escaping Handler = { _ in Response(status: 404) }) {
-        host = "t\(UUID().uuidString.lowercased().prefix(12)).mock.invalid"
-        address = ServerAddress.parse("https://\(host)\(prefix)")!.address
+    init(host: String? = nil, prefix: String = "", handler: @escaping Handler = { _ in Response(status: 404) }) {
+        self.host = host ?? "t\(UUID().uuidString.lowercased().prefix(12)).mock.invalid"
+        address = ServerAddress.parse("https://\(self.host)\(prefix)")!.address
         state = Mutex(State(answer: .init(call: handler)))
         MockURLProtocol.register(self)
     }

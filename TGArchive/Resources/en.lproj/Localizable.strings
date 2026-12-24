@@ -9,13 +9,14 @@
 "api.error.badRequest" = "Your server did not accept this request.";
 "api.error.setupRequired" = "Your server has no login mode configured.";
 "api.error.serverUnavailable" = "Your server can't reach its database.";
-"api.error.server %lld" = "Your server answered with an error (%lld).";
+"api.error.server %lld" = "Your server has a problem (error %lld). Try again in a few minutes. If it goes on, check the server.";
+"api.error.status %lld" = "Your server answered with an error (%lld).";
 "api.error.notAnArchiveServer" = "This does not look like a Telegram-Archive server.";
 "api.error.httpsRequired" = "Remote servers need https. Put your server behind a reverse proxy with a certificate.";
 "api.error.cancelled" = "The request was cancelled.";
 "api.error.timedOut" = "Your server took too long to answer.";
-"api.error.certificate" = "Your server's certificate can't be trusted.";
-"api.error.offline" = "Can't reach your server. Check your connection and try again.";
+"api.error.certificate" = "This device doesn't trust your server's certificate. Your server needs a certificate from a public authority, such as Let's Encrypt, or install your own authority on this device.";
+"api.error.offline" = "Can't reach your server. Check your connection, and that your server is on.";
 "api.error.decoding" = "Your server sent an answer this version can't read.";
 
 /* Connecting and signing in (SessionError.message). */
@@ -41,6 +42,9 @@
 "connect.paste.label" = "Have a share link?";
 "connect.paste.footer" = "Paste a share link to open the archive it gives access to, without an account.";
 "connect.setup.docs" = "How to set up sign-in on your server";
+"connect.error.offline" = "Nothing answers at this address. Check the address and its port, and that your server is on.";
+"connect.error.timedOut" = "This address took too long to answer. Check the address and its port, and that your server is on.";
+"connect.error.noHTTPS" = "Nothing answers over https at this address. If your server uses plain http, type http:// in front of it.";
 "connect.demo" = "Try the Demo";
 "connect.demo.footer" = "Browse an invented archive built into the app, with no server and no account.";
 "demo.banner" = "Demo: invented chats, not a real archive";
