@@ -155,6 +155,30 @@ struct SignInModelTests {
         }
     }
 
+    @Test("An error about something typed before stays away, except the one about too many attempts",
+          arguments: [401, 429])
+    func lateError(status: Int) async throws {
+        let server = MockServer { request in
+            request.path == "/api/login"
+                ? .init(status: status, headers: ["Content-Type": "application/json"], body: Data(#"{"detail": "No"}"#.utf8),
+                        delay: 0.4)
+                : .json(#"{"authenticated": false, "auth_required": true}"#)
+        }
+        let store = try await signInStore(server)
+        let changes: [(SignInModel) -> Void] = [{ $0.password += "x" }, { $0.method = .shareLink }]
+        for change in changes {
+            let model = SignInModel(prefilledToken: nil, username: "admin")
+            model.password = "wrong"
+            let attempt = Task { await model.submit(using: store) }
+            for _ in 0..<200 where !store.isSigningIn { try await Task.sleep(for: .milliseconds(1)) }
+            #expect(store.isSigningIn)
+            change(model)
+            await attempt.value
+            #expect(model.error == (status == 429 ? .api(.rateLimited) : nil))
+            #expect(model.isLockedOut == (status == 429))
+        }
+    }
+
     @Test("A 429 turns the button off for the lockout, sends nothing more, then turns it back on")
     func rateLimitLockout() async throws {
         let server = MockServer { request in

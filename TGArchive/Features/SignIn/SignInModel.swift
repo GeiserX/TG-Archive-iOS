@@ -20,6 +20,8 @@ final class SignInModel {
     /// After a 429 the button stays off for a minute. Nothing is ever retried on its own.
     private(set) var isLockedOut = false
 
+    /// Counts the edits, so an answer can tell that it is about something typed before.
+    @ObservationIgnored private var edits = 0
     @ObservationIgnored private let lockout: Duration
     @ObservationIgnored private var unlock: Task<Void, Never>?
 
@@ -67,6 +69,7 @@ final class SignInModel {
     func submit(using store: SessionStore) async {
         guard canSubmit, !store.isSigningIn else { return }
         error = nil
+        let sent = edits
         do {
             switch method {
             case .account:
@@ -77,13 +80,18 @@ final class SignInModel {
             }
             password = ""
         } catch {
+            if error == .api(.rateLimited) {
+                lockOut()
+            } else if edits != sent {
+                return
+            }
             self.error = error
-            if error == .api(.rateLimited) { lockOut() }
         }
     }
 
     /// What the last attempt said is about what was typed then. Only the wait after too many attempts still holds.
     private func forgetError() {
+        edits += 1
         if !isLockedOut { error = nil }
     }
 
