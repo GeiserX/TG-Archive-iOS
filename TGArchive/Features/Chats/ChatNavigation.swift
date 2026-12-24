@@ -8,12 +8,16 @@ struct ChatNavigation: Equatable {
     private(set) var sidebarPath: [Route] = []
     /// The chat in the detail column, or nil for the empty detail.
     private(set) var detail: Route?
+    /// Counts the pushes that ended in a chat. Tapping the open chat's row again changes nothing else, and without
+    /// a change SwiftUI does not read the path back, so the sidebar kept that push and showed the chat twice.
+    private(set) var chatPushes = 0
 
     /// The sidebar stack asks for `path`. A path that ends in a chat moves that chat to the detail and keeps
     /// the rest in the sidebar; any other path only moves the sidebar, and the open chat stays.
     mutating func setSidebarPath(_ path: [Route]) {
         if let last = path.last, case .chat = last {
             detail = last
+            chatPushes += 1
             sidebarPath = Array(path.dropLast())
         } else {
             sidebarPath = path

@@ -91,6 +91,22 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertFalse(chatRow("Juniper").isSelected, "the old chat's row is still marked as selected")
     }
 
+    /// Tapping the open chat's row again leaves the list where it is. The sidebar once kept that push for itself
+    /// and showed the chat twice, side by side.
+    func testTappingTheOpenChatAgainKeepsTheList() throws {
+        startDemo()
+        openChat(titled: "Weekend Hikers")
+        for tap in 1...2 {
+            chatRow("Weekend Hikers").tap()
+            // A push takes a moment, and the list is still there while it runs.
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            XCTAssertTrue(chatRow("Juniper").isHittable, "the chat covered the list after tap \(tap)")
+            XCTAssertEqual(app.navigationBars.matching(identifier: "Weekend Hikers").count, 1, "the chat shows twice")
+        }
+        openChat(titled: "Juniper")
+        XCTAssertTrue(app.navigationBars["Juniper Vale"].waitForExistence(timeout: 10), "another chat did not open")
+    }
+
     /// A photo stays open in the viewer while the iPad turns. The thread swaps its scroll view when its width
     /// changes, so the viewer must not belong to a row.
     func testPhotoViewerStaysOpenWhenTheIPadTurns() throws {

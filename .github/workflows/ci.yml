@@ -31,7 +31,7 @@ jobs:
     # 290 = 274 unit tests plus 16 iPhone UI tests, four of them the iPhone-only sign-in rotation tests.
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      MIN_TESTS_IPHONE: 290
+      MIN_TESTS_IPHONE: 291
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -183,7 +183,7 @@ jobs:
     # 21 = 11 shared UI tests plus 10 iPad layout tests. scripts/mini-test.sh reads it by name.
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      MIN_TESTS_IPAD: 21
+      MIN_TESTS_IPAD: 22
     steps:
       - *checkout
       - *toolchain
