@@ -61,6 +61,7 @@ struct SearchScreen: View {
             }
         }
         .listStyle(.plain)
+        .navigationLinkIndicatorVisibility(.hidden)
         .padScrollEdge()
         .overlay { emptyState }
         .navigationTitle(Text("tab.search"))
@@ -117,7 +118,7 @@ struct SearchRow: View {
                 byline
                 snippet
                 if hit.isDeleted {
-                    Label("chat.deleted", systemImage: "trash")
+                    note("chat.deleted", symbol: "trash")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -184,13 +185,21 @@ struct SearchRow: View {
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 6 : 3)
         }
         if hit.matchedIn == "transcript" {
-            Label("search.matchedTranscript", systemImage: "waveform")
+            note("search.matchedTranscript", symbol: "waveform")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         } else if text == nil {
-            Label("search.noText", systemImage: "text.bubble")
+            note("search.noText", symbol: "text.bubble")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Not a `Label`: a list gives a label's icon a column of its own, out of line with the text above.
+    private func note(_ key: LocalizedStringKey, symbol: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: symbol).accessibilityHidden(true)
+            Text(key)
         }
     }
 

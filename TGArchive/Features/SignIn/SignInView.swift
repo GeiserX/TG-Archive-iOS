@@ -149,6 +149,8 @@ struct SignInView: View {
 
     private var pinnedSubmit: some View {
         submitButton
+            // White on the dark appearance's pale accent reads at 1.9:1.
+            .foregroundStyle(model.canSubmit ? AnyShapeStyle(Color.onAccent) : AnyShapeStyle(.secondary))
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .padding(.horizontal, 16)

@@ -210,6 +210,9 @@
 "chat.reaction.custom" = "Custom emoji";
 "chat.reactions.takenBack %lld" = "%lld taken back";
 "chat.jumpToLatest" = "Jump to latest";
+"chat.members %lld" = "^[%lld member](inflect: true)";
+"chat.subscribers %lld" = "^[%lld subscriber](inflect: true)";
+"chat.album.position %lld %lld" = "Item %lld of %lld";
 "chat.unavailable" = "This chat is no longer available to this login";
 "chat.unavailable.ok" = "OK";
 "chat.play" = "Play";

@@ -50,6 +50,8 @@ actor MediaLoader {
         self.files = files
         self.sessionEnded = sessionEnded
         images.countLimit = 300
+        // Photos decode to the size of their cell, a few megabytes each.
+        images.totalCostLimit = 160 * 1024 * 1024
     }
 
     /// The image at a media route, decoded to at most `maxPixelSize` pixels on its long side.
@@ -67,7 +69,7 @@ actor MediaLoader {
                 let cacheKey = etag.map { "\(key)#\($0)" as NSString }
                 if let cacheKey, let image = self.images.object(forKey: cacheKey) { return image }
                 let image = try await Self.decode(data, maxPixelSize: maxPixelSize)
-                if let cacheKey { self.images.setObject(image, forKey: cacheKey) }
+                if let cacheKey { self.images.setObject(image, forKey: cacheKey, cost: image.decodedBytes) }
                 return image
             }
             flight = Flight(task: task)
@@ -86,6 +88,31 @@ actor MediaLoader {
             return image
         case let .failure(error):
             throw await failure(from: error)
+        }
+    }
+
+    /// Shows a photo's thumbnail as soon as it is there, then the original decoded to `maxPixelSize`. The server's
+    /// thumbnail stops at 320 pixels, too few for a cell on a phone's screen.
+    ///
+    /// The original is asked for only when the thumbnail is smaller than the cell and than the photo itself
+    /// (`originalPixelSize`, its long side, when the archive knows it), and never once the server refused the
+    /// thumbnail. When the original does not load, the thumbnail stays and nothing fails.
+    func photo(ref: String, key: String, maxPixelSize: Int, originalPixelSize: Int?,
+               show: @MainActor (UIImage) -> Void) async throws(MediaFailure) {
+        var thumbnail: UIImage?
+        do {
+            let image = try await image(for: .thumbnail(size: .large, ref: ref, key: key), maxPixelSize: maxPixelSize)
+            thumbnail = image
+            await show(image)
+        } catch .missing, .undecodable {
+            // The server made no thumbnail; the original can still be there.
+        }
+        let wanted = min(maxPixelSize, originalPixelSize ?? .max)
+        if let thumbnail, thumbnail.longSide >= wanted { return }
+        do {
+            await show(try await image(for: .media(ref: ref, key: key), maxPixelSize: maxPixelSize))
+        } catch {
+            if thumbnail == nil { throw error }
         }
     }
 
@@ -154,6 +181,14 @@ actor MediaLoader {
         }
         return UIImage(cgImage: image)
     }
+}
+
+extension UIImage {
+    /// The long side in pixels.
+    var longSide: Int { Int((max(size.width, size.height) * scale).rounded()) }
+
+    /// What the decoded bitmap takes in memory.
+    fileprivate var decodedBytes: Int { cgImage.map { $0.bytesPerRow * $0.height } ?? 0 }
 }
 
 /// One shared load and how many views wait for it.

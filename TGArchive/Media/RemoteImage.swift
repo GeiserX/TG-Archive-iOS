@@ -56,6 +56,49 @@ struct RemoteImage<Content: View, Placeholder: View>: View {
     }
 }
 
+/// A photo in a thread: its thumbnail at once, then the original at the cell's own pixel size
+/// (`MediaLoader.photo`). A cell scrolled away cancels both.
+struct PhotoImage: View {
+    let ref: String
+    let media: MessageMedia
+    /// The long side the filled cell needs, in pixels.
+    let maxPixelSize: Int
+
+    @Environment(SessionStore.self) private var store: SessionStore?
+    @State private var loaded: (key: String, image: UIImage)?
+    @State private var failure: MediaFailure?
+
+    private var id: String { "\(ref)/\(media.key)" }
+
+    var body: some View {
+        Group {
+            if let loaded, loaded.key == id {
+                Image(uiImage: loaded.image).resizable().scaledToFill()
+            } else {
+                MediaStatusTile(failure: failure)
+            }
+        }
+        .task(id: id) {
+            failure = nil
+            guard let store, case let .ready(session) = store.phase else { return }
+            let known = [media.width, media.height].compactMap(\.self).max()
+            do {
+                try await MediaLoader.current(for: session, in: store)
+                    .photo(ref: ref, key: media.key, maxPixelSize: maxPixelSize, originalPixelSize: known) { image in
+                        // A row that comes back on screen loads again; its thumbnail must not replace the sharper picture.
+                        let sharper = loaded.map { $0.key == id && $0.image.longSide > image.longSide } ?? false
+                        if !Task.isCancelled, !sharper { loaded = (id, image) }
+                    }
+            } catch {
+                let mapped = error as? MediaFailure ?? .failed(APIError.from(transport: error))
+                guard !mapped.isCancellation, !Task.isCancelled else { return }
+                loaded = nil
+                failure = mapped
+            }
+        }
+    }
+}
+
 /// The tile for an image that did not load: downloads off for this login, no file, or no connection.
 struct MediaStatusTile: View {
     let failure: MediaFailure?

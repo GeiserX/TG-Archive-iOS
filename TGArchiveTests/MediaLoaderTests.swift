@@ -53,6 +53,53 @@ struct MediaLoaderTests {
         #expect(request.cookie == "viewer_auth=media-session")
     }
 
+    /// Loads the photo `1_photo` for an 800 pixel cell and returns the long sides shown, in order.
+    private func shownSides(original: Int? = 1200) async throws -> [Int] {
+        let shown = Shown()
+        try await loader().photo(ref: "r", key: "1_photo", maxPixelSize: 800, originalPixelSize: original) {
+            shown.sides.append($0.longSide)
+        }
+        return await shown.sides
+    }
+
+    @MainActor private final class Shown {
+        var sides: [Int] = []
+        nonisolated init() {}
+    }
+
+    private static let thumbnail = pngData(width: 320, height: 160)
+    private static let original = pngData(width: 1200, height: 600)
+
+    @Test("A photo shows its thumbnail, then the original at the size of its cell")
+    func photoSharpens() async throws {
+        server.respond { .init(status: 200, body: $0.path.contains("/thumb") ? Self.thumbnail : Self.original) }
+        #expect(try await shownSides() == [320, 800])
+        #expect(server.requests.count == 2)
+        #expect(server.requests.allSatisfy { $0.cookie == "viewer_auth=media-session" })
+    }
+
+    @Test("A photo no larger than its thumbnail asks for nothing more")
+    func smallPhoto() async throws {
+        server.respond { _ in .init(status: 200, body: Self.thumbnail) }
+        #expect(try await shownSides(original: 320) == [320])
+        #expect(server.requests.count == 1)
+    }
+
+    @Test("When the original does not load the thumbnail stays; without a thumbnail the original still shows")
+    func photoFallbacks() async throws {
+        server.respond { .init(status: $0.path.contains("/thumb") ? 200 : 500, body: Self.thumbnail) }
+        #expect(try await shownSides() == [320])
+        server.respond { $0.path.contains("/thumb") ? .init(status: 404) : .init(status: 200, body: Self.original) }
+        #expect(try await shownSides() == [800])
+    }
+
+    @Test("A refused thumbnail ends the load: the original is never asked for")
+    func photoRefused() async {
+        server.respond { _ in .init(status: 403) }
+        await #expect(throws: MediaFailure.downloadsOff) { try await shownSides() }
+        #expect(server.requests.count == 1)
+    }
+
     @Test("Every load asks the server again, so its access checks run each time")
     func revalidatesEveryLoad() async throws {
         server.respond { _ in .init(status: 200, headers: ["ETag": "\"same\""], body: Self.png) }

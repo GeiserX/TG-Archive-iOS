@@ -1,11 +1,20 @@
 import SwiftUI
 
+/// A pressed cell dims; a disabled one does not, since it still says which file is missing and why.
+struct CellButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
 /// A file: an icon, its name and its size. Tapping downloads it into `tmp/Media` and opens it in Quick Look,
 /// which also shares it.
 struct DocumentCell: View {
     let message: Message
     let media: MessageMedia
     let context: ThreadContext
+    /// The time and the marks, on the cell's last line. Nil when the message's text carries them.
+    let footer: MessageFooter?
     @Environment(SessionStore.self) private var store: SessionStore?
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 44
     @State private var download: Task<Void, Never>?
@@ -21,15 +30,15 @@ struct DocumentCell: View {
             HStack(spacing: 10) {
                 Group {
                     if download != nil {
-                        ProgressView().tint(.white)
+                        ProgressView().tint(.onAccent)
                     } else {
                         Image(systemName: DocumentName.symbol(for: media))
                     }
                 }
                 .font(.title3)
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onAccent)
                 .frame(width: iconSize, height: iconSize)
-                .background(reason == nil ? Color.accentColor : Color.secondary,
+                .background(reason == nil ? Color.accentColor : Color.bubbleMeta,
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
@@ -38,29 +47,42 @@ struct DocumentCell: View {
                         .lineLimit(2)
                         .truncationMode(.middle)
                         .multilineTextAlignment(.leading)
-                    if let size = media.fileSize, size > 0 {
-                        Text(Int64(size), format: .byteCount(style: .file))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let reason {
-                        MediaUnavailableLine(reason: reason)
-                    } else if let failure {
-                        Label(DocumentCell.failureKey(failure), systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    if hasNote { size }
+                    CellLastLine(footer: footer) {
+                        if hasNote { note } else { size }
                     }
                 }
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CellButtonStyle())
         .disabled(reason != nil || download != nil)
-        .frame(width: MediaFrame.width, alignment: .leading)
+        .frame(maxWidth: MediaFrame.cardWidth, alignment: .leading)
         .accessibilityElement(children: .combine)
         // The cancelled task clears `download` itself when it ends, so a new download never starts beside it.
         .onDisappear { download?.cancel() }
+    }
+
+    /// A line under the size: why the file is not fetched, or that it did not load.
+    private var hasNote: Bool { reason != nil || failure != nil }
+
+    private var size: some View {
+        let bytes = media.fileSize.flatMap { $0 > 0 ? Int64($0) : nil }
+        return Text(verbatim: bytes?.formatted(.byteCount(style: .file)) ?? "")
+            .font(.caption)
+            .foregroundStyle(Color.bubbleMeta)
+    }
+
+    @ViewBuilder
+    private var note: some View {
+        if let reason {
+            MediaUnavailableLine(reason: reason)
+        } else if let failure {
+            Label(Self.failureKey(failure), systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(Color.bubbleMeta)
+        }
     }
 
     /// Downloads the file through the session's loader, which reports a 401 to the session store.

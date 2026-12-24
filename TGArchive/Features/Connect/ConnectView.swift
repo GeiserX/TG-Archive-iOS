@@ -134,10 +134,7 @@ struct ConnectView: View {
 
     private var header: some View {
         VStack(spacing: 12) {
-            Image(systemName: "archivebox")
-                .font(.system(size: 48))
-                .foregroundStyle(.tint)
-                .accessibilityHidden(true)
+            AppMark()
             Text("app.name")
                 .font(.largeTitle.bold())
                 .accessibilityAddTraits(.isHeader)

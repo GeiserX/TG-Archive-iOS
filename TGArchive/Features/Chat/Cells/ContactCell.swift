@@ -3,6 +3,7 @@ import SwiftUI
 /// A shared contact: the name and the phone number from `raw_data.contact`.
 struct ContactCell: View {
     let contact: Contact?
+    let footer: MessageFooter?
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 44
 
     private var name: String {
@@ -27,16 +28,15 @@ struct ContactCell: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: name)
                     .font(.subheadline.weight(.semibold))
-                if let phone = Self.phone(contact?.phoneNumber) {
-                    Text(verbatim: phone)
+                CellLastLine(footer: footer) {
+                    Text(verbatim: Self.phone(contact?.phoneNumber) ?? "")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.bubbleMeta)
                         .textSelection(.enabled)
                 }
             }
-            Spacer(minLength: 0)
         }
-        .frame(minWidth: 180, maxWidth: MediaFrame.width, alignment: .leading)
+        .frame(maxWidth: MediaFrame.cardWidth, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }

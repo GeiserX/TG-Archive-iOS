@@ -69,11 +69,7 @@ struct ChatListScreen: View {
             }
             if showsArchivedRow {
                 NavigationLink(value: Route.archived) {
-                    Label {
-                        Text("chats.archived \(model.archivedCount)")
-                    } icon: {
-                        Image(systemName: "archivebox")
-                    }
+                    ArchivedRow(count: model.archivedCount)
                 }
                 .accessibilityIdentifier("chats.archived")
             }
@@ -91,6 +87,8 @@ struct ChatListScreen: View {
             }
         }
         .listStyle(.plain)
+        // The date ends each row; a chevron after it says nothing more.
+        .navigationLinkIndicatorVisibility(.hidden)
         .padScrollEdge()
         .overlay { emptyState }
         .navigationTitle(archived ? Text("chats.archived.title") : Text("chats.title"))
@@ -162,6 +160,25 @@ struct ChatListScreen: View {
                 ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
         }
         .accessibilityIdentifier("chats.folders")
+    }
+}
+
+/// The way to the archived chats, its icon in the column of the avatars below.
+private struct ArchivedRow: View {
+    let count: Int
+    @ScaledMetric(relativeTo: .body) private var column: CGFloat = 52
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "archivebox")
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: min(column, 80))
+                .accessibilityHidden(true)
+            Text("chats.archived \(count)")
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 

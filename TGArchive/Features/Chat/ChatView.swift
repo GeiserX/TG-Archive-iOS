@@ -74,25 +74,20 @@ struct ChatView: View {
         .task(id: layout.size) {
             await layout.settle(keeping: resizeTarget, place: place)
         }
+        .background { Color.threadBackground.ignoresSafeArea() }
         .overlay { emptyState }
         .overlay(alignment: .bottomTrailing) { jumpButton }
         .errorBanner(model.error, retry: { Task { await model.retry() } })
         .navigationTitle(Text(verbatim: navigationTitle))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if model.chat?.showsDeletedAccountMarker == true {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
-                        Text(verbatim: navigationTitle)
-                            .font(.headline)
-                            .lineLimit(1)
-                        DeletedAccountMarker()
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
-                }
+            ToolbarItem(placement: .principal) {
+                ChatHeader(title: navigationTitle, chat: model.chat, ref: model.ref,
+                           isTopic: model.topicID != nil)
             }
         }
+        // A pushed chat takes the whole screen. On an iPad the tabs sit at the top, beside nothing they cover.
+        .toolbar(DeviceLayout.isPad ? .automatic : .hidden, for: .tabBar)
         .task {
             model.sessionEnded = { [weak store] client in await store?.sessionEnded(client) }
             if !model.loaded { await model.open() }
@@ -128,15 +123,14 @@ struct ChatView: View {
     /// stack's stale estimate of the rows it has not drawn, and can rest on an empty stretch past the last row.
     private var thread: some View {
         ScrollView {
-            LazyVStack(spacing: 2) {
+            LazyVStack(spacing: 0) {
                 if model.window.hasOlder {
                     pageSpinner
                         .task(id: model.window.messages.first?.id) { await loadOlder() }
                 }
-                ForEach(rows, id: \.message.id) { row in
-                    MessageRow(message: row.message, context: context, showsDay: row.startsDay,
-                               startsRun: row.startsRun, showsSenders: model.showsSenders, topicID: model.topicID,
-                               isAnchor: row.message.id == model.anchor)
+                ForEach(model.window.rows(noDownload: context.noDownload)) { row in
+                    MessageRow(row: row, context: context, showsSenders: model.showsSenders, topicID: model.topicID,
+                               anchor: model.anchor)
                 }
                 if model.window.hasNewer && settled {
                     pageSpinner
@@ -157,7 +151,8 @@ struct ChatView: View {
         // Before the first page is placed there is nothing to keep. Keep a search hit until the user scrolls
         // away from it, then keep the middle visible message.
         guard settled else { return nil }
-        if let anchor = model.anchor, !userScrolled || visibleIDs.isEmpty || visibleIDs.contains(anchor) {
+        if let anchor = model.anchor.flatMap(rowID),
+           !userScrolled || visibleIDs.isEmpty || visibleIDs.contains(anchor) {
             return anchor
         }
         return visibleIDs.isEmpty ? nil : visibleIDs[visibleIDs.count / 2]
@@ -167,18 +162,10 @@ struct ChatView: View {
         title ?? model.chat?.displayTitle ?? ""
     }
 
-    private struct Row {
-        let message: Message
-        let startsDay: Bool
-        let startsRun: Bool
-    }
-
-    private var rows: [Row] {
-        let window = model.window
-        return window.messages.indices.map { index in
-            Row(message: window.messages[index], startsDay: window.startsDay(at: index),
-                startsRun: window.startsRun(at: index))
-        }
+    /// The row that shows a message: its own, or its album's. A page loaded above can give an album an earlier
+    /// first message, so every scroll asks again.
+    private func rowID(of messageID: Int) -> Int? {
+        model.window.rowID(of: messageID, noDownload: context.noDownload)
     }
 
     private var pageSpinner: some View {
@@ -192,7 +179,7 @@ struct ChatView: View {
     /// with the rows the one before drew. All passes run: a message already on screen can still sit low.
     private func place(_ id: Int) async {
         for _ in 0..<8 {
-            scroller?.scrollTo(id, anchor: .center)
+            scroller?.scrollTo(rowID(of: id) ?? id, anchor: .center)
             try? await Task.sleep(for: .milliseconds(150))
             if Task.isCancelled { return }
         }
@@ -201,7 +188,7 @@ struct ChatView: View {
     /// Scrolls to the newest message. A new page's rows are not drawn yet, and a scroll to a row not drawn yet
     /// can do nothing, so it scrolls until the message shows, then once more for the rows measured on the way.
     private func pinNewest() async {
-        guard let last = model.window.messages.last?.id else { return }
+        guard let last = model.window.messages.last.flatMap({ rowID(of: $0.id) }) else { return }
         for pass in 0..<8 {
             scroller?.scrollTo(last, anchor: .bottom)
             try? await Task.sleep(for: .milliseconds(150))
@@ -222,9 +209,10 @@ struct ChatView: View {
         await model.loadOlder()
         if let top, model.window.messages.first?.id != top {
             // Once now, and once after the new rows are drawn above it.
-            scroller?.scrollTo(top, anchor: .top)
+            let row = rowID(of: top) ?? top
+            scroller?.scrollTo(row, anchor: .top)
             try? await Task.sleep(for: .milliseconds(100))
-            scroller?.scrollTo(top, anchor: .top)
+            scroller?.scrollTo(row, anchor: .top)
         }
     }
 
