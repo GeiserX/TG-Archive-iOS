@@ -209,6 +209,7 @@
 "chat.pinned" = "Fijado";
 "chat.forwardedFrom %@" = "Reenviado de %@";
 "chat.replyTo %@ %@" = "Respuesta a %1$@: %2$@";
+"chat.linkPreview" = "Vista previa del enlace";
 "chat.service" = "Evento del chat";
 "chat.reaction.custom" = "Emoji personalizado";
 "chat.reactions.takenBack %lld" = "Retiradas: %lld";

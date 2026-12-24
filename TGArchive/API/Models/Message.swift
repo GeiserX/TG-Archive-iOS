@@ -150,9 +150,10 @@ struct RemovedReaction: Decodable, Hashable, Sendable {
     let backAt: Date?
 }
 
-/// The newest state the archive kept of a message's poll.
+/// The newest states the archive kept of a message's poll and of its link preview.
 struct Snapshots: Decodable, Hashable, Sendable {
     @Lenient var poll: Snapshot<Poll>?
+    @Lenient var preview: Snapshot<WebPage>?
 }
 
 struct Snapshot<Payload: Decodable & Hashable & Sendable>: Decodable, Hashable, Sendable {
@@ -180,11 +181,13 @@ struct RawData: Decodable, Hashable, Sendable {
     let actionType: String?
     let newTitle: String?
     @Lenient var sticker: Sticker?
+    @Lenient var webpage: WebPage?
 
     private enum CodingKeys: String, CodingKey {
         case entities, forwardFromName
         case groupedID = "groupedId"
         case geo, venue, geoLive, contact, poll, serviceType, actionType, newTitle, sticker
+        case webpage
     }
 
     init(from decoder: Decoder) throws {
@@ -201,6 +204,7 @@ struct RawData: Decodable, Hashable, Sendable {
         actionType = try? container.decodeIfPresent(String.self, forKey: .actionType)
         newTitle = try? container.decodeIfPresent(String.self, forKey: .newTitle)
         _sticker = try container.decode(Lenient<Sticker>.self, forKey: .sticker)
+        _webpage = try container.decode(Lenient<WebPage>.self, forKey: .webpage)
     }
 }
 
@@ -288,6 +292,14 @@ struct PollOptionResult: Decodable, Hashable, Sendable {
     let option: String?
     let voters: Int?
     @OptionalFlexBool var correct: Bool?
+}
+
+/// The preview of a linked page, as the message carried it.
+struct WebPage: Decodable, Hashable, Sendable {
+    let url: String?
+    let siteName: String?
+    let title: String?
+    let description: String?
 }
 
 /// A sticker's alternative emoji, shown for the animated kinds v1 does not play.

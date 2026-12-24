@@ -31,6 +31,14 @@ struct ArchiveColorTests {
                 #expect(Self.contrast(text, ground, style) >= 4.5, "\(text) on \(ground)")
             }
         }
+        // A link card tints its ground with a tenth of the accent.
+        for ground in [ArchiveColor.incoming, ArchiveColor.outgoing] {
+            let mixed = zip(Self.rgb(ground, style), Self.rgb(accent, style)).map { $0 * 0.9 + $1 * 0.1 }
+            let tinted = UIColor(red: mixed[0], green: mixed[1], blue: mixed[2], alpha: 1)
+            for text in [UIColor.label, ArchiveColor.insetAccent] {
+                #expect(Self.contrast(text, tinted, style) >= 4.5, "\(text) on a tinted \(ground)")
+            }
+        }
         // The day headers sit on the thread itself.
         #expect(Self.contrast(ArchiveColor.meta, ArchiveColor.thread, style) >= 4.5)
         #expect(Self.contrast(ArchiveColor.onAccent, accent, style) >= 4.5)

@@ -12,6 +12,8 @@ enum ArchiveColor {
     /// The time, the marks and a caption's second line on a bubble. The system's secondary label is too pale on
     /// white (3.4:1).
     static let meta = dynamic(light: 0x54646A, dark: 0xA9B7BD)
+    /// The accent for words on an accent-tinted box in a bubble, where the plain one is too pale (4.1:1 on ours).
+    static let insetAccent = dynamic(light: 0x0B5F59, dark: 0x2DD4BF)
     /// A glyph or a label on the accent colour, which is pale in the dark.
     static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x04302C)
     /// The capsule under the time on a picture; white text on it stays readable over a white picture.
@@ -57,6 +59,7 @@ extension Color {
     static let incomingBubble = Color(uiColor: ArchiveColor.incoming)
     static let outgoingBubble = Color(uiColor: ArchiveColor.outgoing)
     static let bubbleMeta = Color(uiColor: ArchiveColor.meta)
+    static let insetAccent = Color(uiColor: ArchiveColor.insetAccent)
     static let onAccent = Color(uiColor: ArchiveColor.onAccent)
     static let pictureScrim = Color(uiColor: ArchiveColor.scrim)
 }

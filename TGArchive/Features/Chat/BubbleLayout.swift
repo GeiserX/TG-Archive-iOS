@@ -148,17 +148,31 @@ struct TrailingFooterLayout: Layout {
     }
 }
 
-/// A message's text with its time at the end of the last line, or under it when the line is full.
+/// A message's text with its time at the end of the last line, or under it when the line is full. Without a
+/// `footer` the time goes under a later part.
 struct BubbleText: View {
     let text: AttributedString
-    let footer: MessageFooter
+    let footer: MessageFooter?
 
     var body: some View {
+        if let footer {
+            withTime(footer)
+        } else {
+            words
+        }
+    }
+
+    private var words: some View {
+        Text(text)
+            .foregroundStyle(.primary)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .font(.body)
+    }
+
+    private func withTime(_ footer: MessageFooter) -> some View {
         TrailingFooterLayout(alwaysBelow: Self.endsRightToLeft(String(text.characters))) {
-            Text(text)
-                .foregroundStyle(.primary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            words
             // A no-break space keeps the time in one piece with the gap before it.
             Text("\(Text(Self.lastWordsJoined(text)))\(Text(verbatim: "\u{00A0}\u{00A0}"))\(footer.line())")
                 .fixedSize(horizontal: false, vertical: true)

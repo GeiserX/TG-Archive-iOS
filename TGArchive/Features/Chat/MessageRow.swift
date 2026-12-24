@@ -51,9 +51,9 @@ struct MessageRow: View {
     }
 }
 
-/// The bubble: sender, forward line, reply quote, media, text with the time, and the reactions. A picture runs
-/// edge to edge, with the time on it when it has no text. A sticker or a round video with nothing around it goes
-/// without a bubble.
+/// The bubble: sender, forward line, reply quote, media, text with the time, link card, and the reactions. A
+/// picture runs edge to edge, with the time on it when it has no text. A sticker or a round video with nothing
+/// around it goes without a bubble.
 struct MessageBubble: View {
     let row: ThreadRow
     let context: ThreadContext
@@ -68,6 +68,7 @@ struct MessageBubble: View {
     private var reply: ReplyQuote? { ReplyQuote(message, topicID: topicID) }
     private var forwardedFrom: String? { message.rawData?.forwardFromName?.nonBlank }
     private var text: String? { row.captioned.text?.nonBlank == nil ? nil : row.captioned.text }
+    private var preview: LinkPreview? { LinkPreview(message) }
     private var footer: MessageFooter { MessageFooter(row.messages) }
     private var isAnchor: Bool { anchor.map(row.contains) ?? false }
 
@@ -112,6 +113,7 @@ struct MessageBubble: View {
 
     private var bubble: some View {
         let shape = BubbleShape(isOutgoing: message.isOutgoing, startsRun: row.startsRun, endsRun: row.endsRun).shape
+        let preview = preview
         return BubbleLayout {
             if showsSender, let name = message.senderTitle {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -139,9 +141,14 @@ struct MessageBubble: View {
             }
             media
             if let text {
-                BubbleText(text: EntityText.attributed(text, entities: row.captioned.rawData?.entities), footer: footer)
+                BubbleText(text: EntityText.attributed(text, entities: row.captioned.rawData?.entities),
+                           footer: preview == nil ? footer : nil)
                     .id(AlbumPartID.caption(row.captioned.id))
-            } else if footerPlace == .line {
+            }
+            if let preview {
+                LinkCard(preview: preview)
+            }
+            if preview != nil || text == nil && footerPlace == .line {
                 footer.trailsInBubble()
             }
             reactions
