@@ -159,6 +159,71 @@ struct ThreadPictureTests {
             == ["/media/r/1_photo", "/media/thumb/400/r/1_photo"])
     }
 
+    @Test("An older page moves nothing on the screen, and brings no other page with it",
+          arguments: [0, 1.5], [false, true])
+    func olderPageKeepsThePlace(delay: TimeInterval, splitsAnAlbum: Bool) async throws {
+        // Page by page 151 to 200, then 101 to 150. The first page can start with the last photos of an album.
+        let album = splitsAnAlbum ? 146...153 : 0...0
+        let mayAnswer = Mutex(false)
+        let server = MockServer { request in
+            switch request.path {
+            case "/api/auth/check":
+                return .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#)
+            case "/api/chats/r/messages":
+                let before = request.query["before_id"].flatMap { Int($0) } ?? 201
+                let page = (max(1, before - 50)..<before).reversed().map { id in
+                    let line = id == 155 ? "🟥🟥🟥" : String(repeating: "Message \(id) ", count: 1 + id % 7)
+                    let media = album.contains(id)
+                        ? #", "raw_data": {"grouped_id": "77"}, "media": {"id": "\#(id)_photo", "type": "photo", "url": "/media/r/\#(id)_photo", "width": 600, "height": 400}"#
+                        : #", "text": "\#(line)""#
+                    return #"{"id": \#(id), "date": "2026-02-01T1\#(id / 60):\#(String(format: "%02d", id % 60)):00Z", "sender_id": 1\#(media)}"#
+                }
+                return .init(status: 200, headers: ["Content-Type": "application/json"],
+                             body: Data("[\(page.joined(separator: ","))]".utf8),
+                             delay: before == 201 ? 0 : mayAnswer.withLock { $0 } ? delay : 60)
+            case let path where path.hasSuffix("_photo"):
+                return .init(status: 200, body: Self.photo(.green))
+            default:
+                return .json(#"{"detail": "Not found"}"#, status: 404)
+            }
+        }
+        let (store, session) = try await session(server)
+        let host = UIHostingController(rootView: ChatView(session: session, ref: "r", title: "Long").environment(store))
+        let window = try window(host, size: CGSize(width: 375, height: 700))
+        defer { window.isHidden = true }
+        func mark() throws -> CGRect { try Pixels(window).bounds { $0.r > 0.6 && $0.g < 0.35 && $0.b < 0.35 } }
+        func asked() -> Int { server.requests(to: "/api/chats/r/messages").count { $0.query["before_id"] != nil } }
+        try await Task.sleep(for: .seconds(1.5))
+        // While it opens, a thread can ask for the page above for a moment and give it up.
+        let early = asked()
+        mayAnswer.withLock { $0 = true }
+
+        // In motion all the way up, as a finger leaves a thread.
+        let scroll = try #require(Self.scrollView(in: host.view))
+        let top = -scroll.adjustedContentInset.top
+        for _ in 0..<60 where asked() == early || (delay > 0 && scroll.contentOffset.y > top + 1) {
+            scroll.setContentOffset(CGPoint(x: 0, y: max(top, scroll.contentOffset.y - 400)), animated: true)
+            try await Task.sleep(for: .milliseconds(asked() == early ? 100 : 350))
+        }
+        let height = scroll.contentSize.height
+        // A slow answer leaves time to see where the message is before the page comes.
+        let before = delay > 0 ? try mark() : nil
+        for _ in 0..<50 where scroll.contentSize.height < height + 500 { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .seconds(1))
+        #expect(asked() == early + 1, "one pull asked for \(asked() - early) pages")
+        let after = try mark()
+        #expect(after.height > 10, "the reader lost their message")
+        if let before {
+            #expect(before.height > 10)
+            #expect(abs(after.midY - before.midY) <= 1, "the message moved from \(before) to \(after)")
+        }
+    }
+
+    private static func scrollView(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView { return scroll }
+        return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    }
+
     /// Opens a thread at a message of its album of ten portrait photos, messages 21 to 30. The photo of the hit is
     /// magenta and the others are green.
     private func openAlbum(at hit: Int, caption: String? = nil, size: CGSize) async throws -> (UIWindow, SessionStore) {

@@ -19,6 +19,7 @@ struct ChatView: View {
     /// The messages on screen right now, empty while the lazy stack draws none.
     @State private var onScreen: [Int] = []
     @State private var layout = ThreadLayout()
+    @State private var pin = OlderPagePin()
     /// The user has scrolled the thread. Until then a thread opened at a search hit keeps the hit through
     /// rotations, even when the rows seen mid-turn leave it out.
     @State private var userScrolled = false
@@ -48,8 +49,8 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             thread
                 // Bottom only for the first offset. A bottom anchor for size changes makes the lazy stack loop
-                // near the top, where rows of other heights keep changing its estimated size; an older page is
-                // pinned to the message that was on top instead (`loadOlder`).
+                // near the top, where rows of other heights keep changing its estimated size; `keepPlace` holds the
+                // thread still when an older page comes in.
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .padScrollEdge()
                 .onScrollTargetVisibilityChange(idType: Int.self) { ids in
@@ -58,6 +59,7 @@ struct ChatView: View {
                 }
                 .onScrollPhaseChange { _, phase in
                     if phase == .interacting { userScrolled = true }
+                    pin.isResting = phase == .idle
                 }
                 .onAppear { scroller = proxy }
                 .frame(width: layout.laidOutSize?.width, height: layout.laidOutSize?.height)
@@ -122,15 +124,23 @@ struct ChatView: View {
     /// The scroll view with the messages. A new one once a change of size settles: an old one keeps the lazy
     /// stack's stale estimate of the rows it has not drawn, and can rest on an empty stretch past the last row.
     private var thread: some View {
-        ScrollView {
+        let rows = model.window.rows(noDownload: context.noDownload)
+        // Not the first row: a page above it can take its day header, or give its album more photos.
+        let pinnedID = rows.dropFirst().first?.id ?? rows.first?.id
+        return ScrollView {
             LazyVStack(spacing: 0) {
                 if model.window.hasOlder {
                     pageSpinner
                         .task(id: model.window.messages.first?.id) { await loadOlder() }
                 }
-                ForEach(model.window.rows(noDownload: context.noDownload)) { row in
+                ForEach(rows) { row in
                     MessageRow(row: row, context: context, showsSenders: model.showsSenders, topicID: model.topicID,
                                anchor: model.anchor)
+                        .onGeometryChange(for: OlderPagePin.Row?.self) { geometry in
+                            row.id == pinnedID ? OlderPagePin.Row(id: row.id, in: geometry) : nil
+                        } action: { place in
+                            if let place { pin.row = place }
+                        }
                 }
                 if model.window.hasNewer && settled {
                     pageSpinner
@@ -145,6 +155,9 @@ struct ChatView: View {
             .frame(maxWidth: .infinity)
         }
         .id(layout.scrollViewID)
+        .onChange(of: model.window.messages.first?.id) { keepPlace() }
+        // The scroll view that was in motion is gone.
+        .onChange(of: layout.scrollViewID) { pin.isResting = true }
     }
 
     private var resizeTarget: Int? {
@@ -203,22 +216,38 @@ struct ChatView: View {
         }
     }
 
-    /// Loads the page above and keeps the message that was on top where it was.
+    /// Loads the page above. `keepPlace` puts the thread back where it was once the page is in.
     private func loadOlder() async {
         // A new scroll view (after a change of size) asks while the old one's request still winds down; wait
-        // for it, or the spinner would stay with no request behind it.
-        while model.loading != nil {
+        // for it, or the spinner would stay with no request behind it. The spinner can also show for a moment
+        // while the last page finds its place, and must not ask for another.
+        while model.loading != nil || pin.held != nil {
             try? await Task.sleep(for: .milliseconds(100))
             if Task.isCancelled { return }
         }
-        let top = model.window.messages.first?.id
-        await model.loadOlder()
-        if let top, model.window.messages.first?.id != top {
-            // Once now, and once after the new rows are drawn above it.
-            let row = rowID(of: top) ?? top
-            scroller?.scrollTo(row, anchor: .top)
-            try? await Task.sleep(for: .milliseconds(100))
-            scroller?.scrollTo(row, anchor: .top)
+        let first = model.window.messages.first?.id
+        await model.loadOlder {
+            // A scroll in motion ignores `scrollTo`, so the page waits for it to rest.
+            while !pin.isResting && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(30)) }
+            if !Task.isCancelled { pin.held = pin.row }
+        }
+        // A page with nothing new moves nothing.
+        if model.window.messages.first?.id == first { pin.held = nil }
+    }
+
+    /// Puts the row the pin holds back where it was, in the same update that adds the page, so the thread never
+    /// shows the page's own top. The rows drawn on the way correct the lazy stack's estimates, so it scrolls again
+    /// for them. Not in the spinner's task: the page takes the spinner off the screen, which cancels it.
+    private func keepPlace() {
+        guard let row = pin.held else { return }
+        scroller?.scrollTo(row.id, anchor: row.anchor)
+        Task {
+            for _ in 0..<3 {
+                try? await Task.sleep(for: .milliseconds(30))
+                guard pin.isResting else { break }
+                scroller?.scrollTo(row.id, anchor: row.anchor)
+            }
+            pin.held = nil
         }
     }
 
@@ -269,6 +298,30 @@ final class ChatAvailability {
     private(set) var generation = 0
 
     func chatWentAway() { generation += 1 }
+}
+
+/// What puts the thread back where it was when a page comes in above it.
+@MainActor
+final class OlderPagePin {
+    /// A row near the top of the thread, and the anchor that scrolls it to where it is now.
+    struct Row: Equatable, Sendable {
+        let id: Int
+        let anchor: UnitPoint
+
+        init(id: Int, in geometry: GeometryProxy) {
+            self.id = id
+            let view = geometry.bounds(of: .scrollView(axis: .vertical)) ?? .zero
+            let free = view.height - geometry.size.height
+            // `scrollTo` puts the row's `y` share of its height at the same share of the view's height.
+            anchor = UnitPoint(x: 0.5, y: abs(free) < 1 ? 0 : -view.minY / free)
+        }
+    }
+
+    /// No finger on the thread, and no scroll running on.
+    var isResting = true
+    var row: Row?
+    /// The row to put back, from just before a page is added until it is in place.
+    var held: Row?
 }
 
 /// Freezes the scroll view at its last layout size while the pane changes size. Resizing the lazy stack

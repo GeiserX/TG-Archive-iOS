@@ -52,10 +52,11 @@ final class ChatThreadModel {
         await load(.first)
     }
 
-    /// The page before the oldest message, when the server has one.
-    func loadOlder() async {
+    /// The page before the oldest message, when the server has one. The page that came waits for `ready` before it
+    /// joins the window.
+    func loadOlder(when ready: () async -> Void = {}) async {
         guard loaded, window.hasOlder, loading == nil, error == nil else { return }
-        await load(.older)
+        await load(.older, when: ready)
     }
 
     /// The page after the newest message, in a thread opened at an anchor.
@@ -80,7 +81,7 @@ final class ChatThreadModel {
 
     // MARK: - Loading
 
-    private func load(_ direction: Direction, newest: Bool = false) async {
+    private func load(_ direction: Direction, newest: Bool = false, when ready: () async -> Void = {}) async {
         loading = direction
         defer { loading = nil }
         do {
@@ -103,6 +104,7 @@ final class ChatThreadModel {
             case .older:
                 guard let cursor = window.olderCursor else { return }
                 let page: MessagePage = try await client.get(endpoint(cursor))
+                await ready()
                 guard !Task.isCancelled else { return }
                 window.addOlder(page.messages, full: isFull(page))
             case .newer:
