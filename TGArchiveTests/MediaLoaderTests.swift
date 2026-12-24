@@ -550,13 +550,14 @@ struct MediaWipeTests {
         #expect(originals(of: server) == 3)
     }
 
-    @Test("Signing out stops the photos at once, not when a slow server has answered the sign-out",
-          .timeLimit(.minutes(1)))
-    func signOutUnderLoad() async throws {
+    @Test("Leaving a session stops its photos at once, not when a slow server has answered the sign-out",
+          .timeLimit(.minutes(1)), arguments: [false, true])
+    func signOutUnderLoad(opensTheDemo: Bool) async throws {
         let (server, store, loader) = try await signedIn(photo: 0.6, logout: 2)
         let loads = load(8, from: loader)
         try await waitForThree(server, asked: 8)
-        await store.signOut()
+        // Another sign-in releases the old session on a path of its own.
+        if opensTheDemo { await store.startDemo() } else { await store.signOut() }
         #expect(server.requests(to: "/api/logout").count == 1)
         #expect(originals(of: server) == 3, "a waiting photo started during the sign-out")
         for load in loads {
