@@ -1,7 +1,8 @@
 import Foundation
 
-/// Original files downloaded for Quick Look, under `tmp/Media/<ref>/<key>/<file name>`. Derived data: the
-/// sign-out wipe deletes all of it.
+/// Original files downloaded for Quick Look, under `tmp/Media/<ref>/<key>/<file name>`, with the name the chat
+/// shows. The key is one message's own, so two files of one name never share a folder. Derived data: the sign-out
+/// wipe deletes all of it.
 struct FileStore: Sendable {
     static let shared = FileStore(root: URL.temporaryDirectory.appending(path: "Media", directoryHint: .isDirectory))
 
@@ -10,7 +11,7 @@ struct FileStore: Sendable {
     /// Where a file lands. Every part is reduced to a plain file name, so nothing a server sends can point
     /// outside `root`.
     func destination(ref: String, key: String, fileName: String?) -> URL {
-        let name = Self.safeName(fileName) ?? Self.safeName(key) ?? "file"
+        let name = Self.safeName(DocumentName.display(fileName)) ?? Self.safeName(key) ?? "file"
         return root
             .appending(path: Self.safeName(ref) ?? "chat", directoryHint: .isDirectory)
             .appending(path: Self.safeName(key) ?? "media", directoryHint: .isDirectory)

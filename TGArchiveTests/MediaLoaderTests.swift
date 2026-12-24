@@ -426,6 +426,14 @@ struct MediaLoaderTests {
         #expect(url == root.appending(path: "ref/12_document/notes.pdf"))
         #expect(try Data(contentsOf: url) == Data("%PDF".utf8))
         #expect(server.requests.first?.path == "/media/ref/12_document")
+
+        // The chat's name for the file, without the archive's number. Another message's file of that name is another file.
+        server.respond { .init(status: 200, body: Data($0.path.utf8)) }
+        let first = try await store.download(ref: "ref", key: "14_document", fileName: "1543569123_plan.png", client: client)
+        let second = try await store.download(ref: "ref", key: "15_document", fileName: "1543569999_plan.png", client: client)
+        #expect([first, second].map(\.lastPathComponent) == ["plan.png", "plan.png"])
+        #expect(try String(contentsOf: first, encoding: .utf8) == "/media/ref/14_document")
+        #expect(try String(contentsOf: second, encoding: .utf8) == "/media/ref/15_document")
         // Downloading again replaces the file.
         _ = try await store.download(ref: "ref", key: "12_document", fileName: "../../notes.pdf", client: client)
 
