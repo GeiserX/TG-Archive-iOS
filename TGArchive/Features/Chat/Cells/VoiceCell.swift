@@ -87,7 +87,7 @@ struct VoiceCell: View {
 
     private func toggle() {
         guard let store, case let .ready(session) = store.phase else { return }
-        playback.toggle(.media(ref: context.ref, key: media.key), client: session.client,
+        playback.toggle(media.original(in: context.ref), client: session.client,
                         knownDuration: media.duration) { await store.sessionEnded(session.client) }
     }
 

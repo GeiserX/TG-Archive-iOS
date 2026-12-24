@@ -60,6 +60,8 @@ struct MessageBubble: View {
     let showsSender: Bool
     let topicID: Int?
     let anchor: Int?
+    /// A photo of this row did not load, which only its tile knows.
+    @State private var hasStatusWords = false
 
     private var message: Message { row.first }
     private var content: MessageContent { MessageContent(message) }
@@ -82,9 +84,9 @@ struct MessageBubble: View {
 
     private var footerPlace: FooterPlace {
         switch content {
-        // The tile of a file that is not there holds words, which the time would cover.
+        // The tile of a file that is not there, or did not load, holds words, which the time would cover.
         case let .photo(media), let .video(media):
-            MediaUnavailable.reason(for: media, noDownload: context.noDownload) == nil ? .picture : .line
+            MediaUnavailable.reason(for: media, noDownload: context.noDownload) == nil && !hasStatusWords ? .picture : .line
         case .unsupported: .line
         case .voice, .audio, .document, .contact, .poll, .location: .cell
         case .none, .videoNote, .sticker: .line
@@ -166,6 +168,7 @@ struct MessageBubble: View {
                     cell(footer: nil)
                 }
             }
+            .onPreferenceChange(ShowsStatusWords.self) { [$hasStatusWords] in $hasStatusWords.wrappedValue = $0 }
             .overlay(alignment: .bottomTrailing) {
                 if text == nil, footerPlace == .picture {
                     PictureCapsule { footer.onPicture() }

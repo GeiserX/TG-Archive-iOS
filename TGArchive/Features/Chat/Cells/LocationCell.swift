@@ -73,7 +73,7 @@ struct LocationCell: View {
     @ViewBuilder
     private var picture: some View {
         if let picture = content.mapPicture, !context.noDownload {
-            RemoteImage(endpoint: .media(ref: context.ref, key: picture.key),
+            RemoteImage(endpoint: picture.original(in: context.ref),
                         maxPixelSize: Int((MediaFrame.maxWidth * displayScale).rounded(.up))) { image in
                 // The server's map picture is centred on the point.
                 image.resizable().scaledToFill()

@@ -19,8 +19,9 @@ struct FileStore: Sendable {
 
     /// Downloads `/media/{ref}/{key}` with the session cookie. The request goes through the session's HTTP
     /// cache, which revalidates any stored copy, so the server checks access on every open.
-    func download(ref: String, key: String, fileName: String?, client: APIClient) async throws(MediaFailure) -> URL {
-        let request = client.request(for: .media(ref: ref, key: key))
+    func download(ref: String, key: String, version: String? = nil, fileName: String?,
+                  client: APIClient) async throws(MediaFailure) -> URL {
+        let request = client.request(for: .media(ref: ref, key: key, version: version))
         let temporary: URL
         let response: URLResponse
         do {

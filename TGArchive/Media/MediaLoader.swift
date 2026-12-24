@@ -80,7 +80,7 @@ actor MediaLoader {
         // A limited load is never shared with one that has no limit.
         let key = "\(request.url?.absoluteString ?? "")#\(maxPixelSize)\(limit == nil ? "" : "#limited")"
         let flight: Flight
-        if let existing = inFlight[key], !existing.task.isCancelled {
+        if let existing = inFlight[key], existing.join() {
             flight = existing
         } else {
             let session = client.urlSession
@@ -90,20 +90,21 @@ actor MediaLoader {
                 let cacheKey = etag.map { "\(key)#\($0)" as NSString }
                 if let cacheKey, let image = self.images.object(forKey: cacheKey) { return image }
                 let image = try await Self.decode(data, maxPixelSize: maxPixelSize)
+                // A purge during the decode emptied the cache; it stays empty.
+                try Task.checkCancellation()
                 if let cacheKey { self.images.setObject(image, forKey: cacheKey, cost: image.decodedBytes) }
                 return image
             }
             flight = Flight(task: task)
             inFlight[key] = flight
         }
-        flight.join()
         let result = await withTaskCancellationHandler {
             await flight.task.result
         } onCancel: {
             flight.leave()
         }
         if !Task.isCancelled { flight.leave() }
-        if inFlight[key] === flight, flight.isFinishedOrAbandoned { inFlight[key] = nil }
+        if inFlight[key] === flight, flight.isOver { inFlight[key] = nil }
         switch result {
         case let .success(image):
             return image
@@ -120,12 +121,13 @@ actor MediaLoader {
     /// thumbnail. A file over `largestOriginal` is not asked for when the archive knows its size (`originalBytes`),
     /// and stops there when the size is unknown or wrong. When the original does not load, the thumbnail stays and
     /// nothing fails.
-    func photo(ref: String, key: String, maxPixelSize: Int, originalPixelSize: Int?, originalBytes: Int? = nil,
-               show: @MainActor (UIImage) -> Void) async throws(MediaFailure) {
+    func photo(ref: String, key: String, version: String? = nil, maxPixelSize: Int, originalPixelSize: Int?,
+               originalBytes: Int? = nil, show: @MainActor (UIImage) -> Void) async throws(MediaFailure) {
         let started = purges
         var thumbnail: UIImage?
         do {
-            let image = try await image(for: .thumbnail(size: .large, ref: ref, key: key), maxPixelSize: maxPixelSize)
+            let image = try await image(for: .thumbnail(size: .large, ref: ref, key: key, version: version),
+                                        maxPixelSize: maxPixelSize)
             thumbnail = image
             await show(image)
         } catch .missing, .undecodable {
@@ -143,7 +145,7 @@ actor MediaLoader {
         // The turn can come just before a purge, or before the cell goes away.
         guard purges == started, !Task.isCancelled else { throw .failed(.transport(.cancelled)) }
         do {
-            await show(try await image(for: .media(ref: ref, key: key), maxPixelSize: maxPixelSize,
+            await show(try await image(for: .media(ref: ref, key: key, version: version), maxPixelSize: maxPixelSize,
                                        limit: Self.largestOriginal))
         } catch {
             if thumbnail == nil { throw error }
@@ -180,10 +182,11 @@ actor MediaLoader {
     }
 
     /// Downloads an original file for Quick Look, into `tmp/Media/<ref>/<key>/<file name>`.
-    func file(ref: String, key: String, fileName: String?) async throws(MediaFailure) -> URL {
+    func file(ref: String, media: MessageMedia) async throws(MediaFailure) -> URL {
         if ended { throw .failed(.transport(.cancelled)) }
         do {
-            return try await files.download(ref: ref, key: key, fileName: fileName, client: client)
+            return try await files.download(ref: ref, key: media.key, version: media.version, fileName: media.fileName,
+                                            client: client)
         } catch {
             throw await failure(from: error)
         }
@@ -199,7 +202,7 @@ actor MediaLoader {
         images.removeAllObjects()
     }
 
-    /// Purges, and loads nothing more. Part of the sign-out wipe.
+    /// Purges, and loads nothing more. The first thing a sign-out does.
     func end() {
         ended = true
         purge()
@@ -285,37 +288,40 @@ extension UIImage {
     fileprivate var decodedBytes: Int { cgImage.map { $0.bytesPerRow * $0.height } ?? 0 }
 }
 
-/// One shared load and how many views wait for it.
-private final class Flight: Sendable {
+/// One shared load and how many views wait for it. Joining and leaving share one lock: a view never joins a load
+/// that the last one waiting has just given up.
+final class Flight: Sendable {
     let task: Task<UIImage, any Error>
-    private let state = Mutex((waiters: 0, joined: false))
+    private let state = Mutex((waiters: 1, isOver: false))
 
+    /// Starts with one view waiting, the one that made it.
     init(task: Task<UIImage, any Error>) { self.task = task }
 
-    func join() {
+    /// False once nobody waited any more: the load is cancelled or done, and the caller starts its own.
+    func join() -> Bool {
         state.withLock {
-            $0.waiters += 1
-            $0.joined = true
+            if !$0.isOver { $0.waiters += 1 }
+            return !$0.isOver
         }
     }
 
     /// The last waiter to leave before the load ends cancels it.
     func leave() {
-        let abandoned = state.withLock {
+        let isLast = state.withLock {
             $0.waiters -= 1
-            return $0.waiters <= 0
+            if $0.waiters == 0 { $0.isOver = true }
+            return $0.isOver
         }
-        if abandoned { task.cancel() }
+        if isLast { task.cancel() }
     }
 
-    var isFinishedOrAbandoned: Bool {
-        state.withLock { $0.joined && $0.waiters <= 0 }
-    }
+    var isOver: Bool { state.withLock { $0.isOver } }
 }
 
 extension MediaLoader {
-    /// The loader of the signed-in session, made on first use. Its wipe joins the session store's local
-    /// wipe, so sign-out and a session the server ended drop every decoded image and downloaded file.
+    /// The loader of a store's signed-in session, made on first use. It ends with the session, before the server is
+    /// told, and its wipe joins the store's local wipe, so sign-out and a session the server ended drop every decoded
+    /// image and downloaded file.
     @MainActor
     static func current(for session: Session, in store: SessionStore) -> MediaLoader {
         Registry.loader(for: session, in: store)
@@ -323,30 +329,35 @@ extension MediaLoader {
 
     @MainActor
     private enum Registry {
-        static var loader: MediaLoader?
         /// Weak references, not identifiers: a new store can take the address of one that is gone.
-        static var wiredStores: [WiredStore] = []
+        final class Entry {
+            weak var store: SessionStore?
+            var loader: MediaLoader?
+            init(store: SessionStore) { self.store = store }
+        }
 
-        struct WiredStore { weak var store: SessionStore? }
+        static var entries: [Entry] = []
 
         static func loader(for session: Session, in store: SessionStore) -> MediaLoader {
-            if !wiredStores.contains(where: { $0.store === store }) {
-                wiredStores.append(WiredStore(store: store))
-                store.addWipeStep { await Registry.wipe() }
-            }
-            if let loader, loader.client === session.client { return loader }
+            let entry = entries.first { $0.store === store } ?? wire(store)
+            if let loader = entry.loader, loader.client === session.client { return loader }
             let made = MediaLoader(client: session.client) { [weak store] client in
                 await store?.sessionEnded(client)
             }
-            loader = made
+            entry.loader = made
             return made
         }
 
-        static func wipe() async {
-            let old = loader
-            loader = nil
-            await old?.end()
-            FileStore.shared.wipe()
+        private static func wire(_ store: SessionStore) -> Entry {
+            let entry = Entry(store: store)
+            entries.removeAll { $0.store == nil }
+            entries.append(entry)
+            store.addStopStep { await entry.loader?.end() }
+            store.addWipeStep {
+                entry.loader = nil
+                FileStore.shared.wipe()
+            }
+            return entry
         }
     }
 }

@@ -55,9 +55,9 @@ struct MediaLoaderTests {
     }
 
     /// Loads the photo `1_photo` for an 800 pixel cell and returns the long sides shown, in order.
-    private func shownSides(original: Int? = 1200, bytes: Int? = nil) async throws -> [Int] {
+    private func shownSides(from loader: MediaLoader? = nil, original: Int? = 1200, bytes: Int? = nil) async throws -> [Int] {
         let shown = Shown()
-        try await loader().photo(ref: "r", key: "1_photo", maxPixelSize: 800, originalPixelSize: original,
+        try await (loader ?? self.loader()).photo(ref: "r", key: "1_photo", maxPixelSize: 800, originalPixelSize: original,
                                  originalBytes: bytes) {
             shown.sides.append($0.longSide)
         }
@@ -144,7 +144,10 @@ struct MediaLoaderTests {
         let megabyte = Self.original + Data(count: 1024 * 1024 - Self.original.count)
         server.respond { $0.path.contains("/thumb") ? .init(status: 200, body: Self.thumbnail)
             : .init(status: 200, body: megabyte, repeats: 200) }
-        #expect(try await shownSides(bytes: bytes) == [320])
+        // Kept to the end: a loader that goes away cancels its transfers, whatever the limit does.
+        let loader = loader()
+        defer { withExtendedLifetime(loader) {} }
+        #expect(try await shownSides(from: loader, bytes: bytes) == [320])
         #expect(server.bodiesSent > 9)
         try await Task.sleep(for: .milliseconds(500))
         let sent = server.bodiesSent
@@ -259,10 +262,69 @@ struct MediaLoaderTests {
         await loader.end()
         for load in load(12...13, from: loader, into: shown) { _ = await load.result }
         await #expect(throws: MediaFailure.failed(.transport(.cancelled))) {
-            try await loader.file(ref: "r", key: "14_document", fileName: nil)
+            try await loader.file(ref: "r", media: try ThreadFixture.decode(
+                #"{"id": 14, "date": "2026-02-01T10:00:00Z", "media": {"id": "14_document", "type": "document"}}"#).media!)
         }
         #expect(server.requests.count == asked)
     }
+
+    @Test("A photo an edit replaced never joins the load of the old file, thumbnail or original")
+    func replacedWhileLoading() async throws {
+        // The old file answers late; the new one, half as large, at once.
+        let new = pngData(width: 600, height: 300)
+        server.respond { request in
+            let isThumbnail = request.path.contains("/thumb")
+            return request.query["v"] == "2" ? .init(status: 200, body: isThumbnail ? pngData(width: 200, height: 100) : new)
+                : .init(status: 200, body: isThumbnail ? Self.thumbnail : Self.original, delay: isThumbnail ? 0.2 : 2)
+        }
+        let loader = loader()
+        let old = Shown(), replaced = Shown()
+        let waiting = Task {
+            try await loader.photo(ref: "r", key: "1_photo", maxPixelSize: 800, originalPixelSize: 1200) {
+                old.sides.append($0.longSide)
+            }
+        }
+        // The old original is on its way, and a view still waits for it.
+        try await wait { originals.count == 1 }
+        try await loader.photo(ref: "r", key: "1_photo", version: "2", maxPixelSize: 800, originalPixelSize: 600) {
+            replaced.sides.append($0.longSide)
+        }
+        #expect(await replaced.sides == [200, 600])
+        #expect(await old.sides == [320])
+        try await waiting.value
+        #expect(await old.sides == [320, 800])
+    }
+
+    @Test("A load the last view just gave up takes no other")
+    func abandonedLoad() async throws {
+        let flight = Flight(task: Task {
+            try await Task.sleep(for: .seconds(30))
+            return UIImage()
+        })
+        #expect(flight.join())
+        flight.leave()
+        #expect(!flight.task.isCancelled && !flight.isOver)
+        flight.leave()
+        #expect(flight.task.isCancelled)
+        #expect(!flight.join(), "a view joined a cancelled load and would wait for a picture that never comes")
+    }
+
+    @Test("A picture that was decoding when the cache was purged does not fill it again")
+    func purgeWhileDecoding() async throws {
+        server.respond { _ in .init(status: 200, headers: ["ETag": "\"big\""], body: Self.large) }
+        // Purges from before the decode to after it. Whenever it comes, the picture is not in the cache afterwards.
+        for delay in stride(from: 10, through: 150, by: 10) {
+            let loader = loader()
+            let load = Task { try await loader.image(for: .media(ref: "r", key: "1_photo"), maxPixelSize: 4096) }
+            try await Task.sleep(for: .milliseconds(delay))
+            await loader.purge()
+            guard case let .success(image) = await load.result else { continue }
+            let again = try await loader.image(for: .media(ref: "r", key: "1_photo"), maxPixelSize: 4096)
+            #expect(again !== image, "the picture came from the cache after a purge at \(delay) ms")
+        }
+    }
+
+    private static let large = pngData(width: 6000, height: 6000)
 
     @Test("Every load asks the server again, so its access checks run each time")
     func revalidatesEveryLoad() async throws {
@@ -424,6 +486,94 @@ struct MediaWipeTests {
 
         host.rootView = photo(800)
         #expect(try await requested("/media/r/1_photo"), "the larger tile kept the small picture")
+    }
+
+    @Test("A video still whose tile grows loads again at the new size")
+    func stillGrows() async throws {
+        let (server, store, _) = try await signedIn(photo: 0, logout: 0)
+        server.respond { _ in .init(status: 200, body: pngData(width: 320, height: 160)) }
+        let asked = server.requests.count
+        func still(_ pixels: Int) -> some View {
+            RemoteImage(endpoint: .thumbnail(size: .large, ref: "r", key: "1_video"), maxPixelSize: pixels) { image in
+                image
+            } placeholder: { Color.clear }.environment(store)
+        }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: still(100))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for _ in 0..<500 where server.requests.count < asked + 1 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(server.requests.count == asked + 1)
+        host.rootView = still(300)
+        for _ in 0..<300 where server.requests.count < asked + 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(server.requests.count == asked + 2, "the larger tile kept the small picture")
+    }
+
+    /// A store signed in to a server whose photos have no thumbnail and take `photo` seconds, and whose sign-out
+    /// takes `logout`.
+    private func signedIn(photo: TimeInterval, logout: TimeInterval) async throws -> (MockServer, SessionStore, MediaLoader) {
+        let picture = pngData(width: 1200, height: 600)
+        let server = MockServer { request in
+            switch request.path {
+            case "/api/auth/check": .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#)
+            case "/api/logout": .init(status: 200, headers: ["Content-Type": "application/json"],
+                                      body: Data(#"{"success": true}"#.utf8), delay: logout)
+            case let path where path.contains("/thumb"): .init(status: 404)
+            default: .init(status: 200, body: picture, delay: photo)
+            }
+        }
+        let store = FakeArchive.store(vault: MemoryVault(StoredSession(
+            server: server.address, cookie: "c", cookieExpires: nil, username: "family", role: .viewer, noDownload: false)))
+        await store.restore()
+        guard case let .ready(session) = store.phase else { throw MediaFailure.sessionEnded }
+        return (server, store, MediaLoader.current(for: session, in: store))
+    }
+
+    private func load(_ count: Int, from loader: MediaLoader) -> [Task<Void, any Error>] {
+        (1...count).map { id in
+            Task { try await loader.photo(ref: "r", key: "\(id)_photo", maxPixelSize: 800, originalPixelSize: 1200) { _ in } }
+        }
+    }
+
+    private func originals(of server: MockServer) -> Int {
+        server.requests.count { $0.path.hasPrefix("/media/r/") }
+    }
+
+    private func waitForThree(_ server: MockServer, asked: Int) async throws {
+        for _ in 0..<1000 where originals(of: server) < 3 || server.requests.count(where: { $0.path.contains("/thumb") }) < asked {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(originals(of: server) == 3)
+    }
+
+    @Test("Signing out stops the photos at once, not when a slow server has answered the sign-out",
+          .timeLimit(.minutes(1)))
+    func signOutUnderLoad() async throws {
+        let (server, store, loader) = try await signedIn(photo: 0.6, logout: 2)
+        let loads = load(8, from: loader)
+        try await waitForThree(server, asked: 8)
+        await store.signOut()
+        #expect(server.requests(to: "/api/logout").count == 1)
+        #expect(originals(of: server) == 3, "a waiting photo started during the sign-out")
+        for load in loads {
+            let result = await load.result
+            #expect(throws: MediaFailure.failed(.transport(.cancelled))) { try result.get() }
+        }
+    }
+
+    @Test("A sign-out ends the loader of its own store only", .timeLimit(.minutes(1)))
+    func ownLoader() async throws {
+        let (_, first, ended) = try await signedIn(photo: 0, logout: 0)
+        let (server, second, kept) = try await signedIn(photo: 0.1, logout: 0)
+        await first.signOut()
+        for load in load(2, from: kept) { try await load.value }
+        #expect(originals(of: server) == 2)
+        for load in load(1, from: ended) { await #expect(throws: MediaFailure.self) { try await load.value } }
+        await second.signOut()
     }
 
     @Test("One loader per session; sign-out drops it and deletes the downloaded files")

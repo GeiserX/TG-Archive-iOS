@@ -92,7 +92,7 @@ struct DocumentCell: View {
         failure = nil
         download = Task {
             do {
-                let url = try await loader.file(ref: context.ref, key: media.key, fileName: media.fileName)
+                let url = try await loader.file(ref: context.ref, media: media)
                 if !Task.isCancelled { previewFile?(url) }
             } catch {
                 let mapped = error as? MediaFailure ?? .failed(APIError.from(transport: error))

@@ -118,6 +118,14 @@ struct MessageMedia: Decodable, Hashable, Sendable, Identifiable {
 
     /// The key the media routes take.
     var key: String { id }
+
+    /// Which file the key stands for now: the `v` the server adds to the URL once an edit replaced the file.
+    var version: String? {
+        url.flatMap { URLComponents(string: $0)?.queryItems?.first { $0.name == "v" }?.value }
+    }
+
+    func original(in ref: String) -> Endpoint { .media(ref: ref, key: key, version: version) }
+    func thumbnail(in ref: String) -> Endpoint { .thumbnail(size: .large, ref: ref, key: key, version: version) }
 }
 
 struct Transcript: Decodable, Hashable, Sendable {

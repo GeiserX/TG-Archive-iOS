@@ -59,6 +59,40 @@ struct ThreadPictureTests {
         #expect(photos.height > 200, "the photos show only \(photos)")
     }
 
+    @Test("The time goes under a photo that did not load, alone or in an album, and stays on one that did",
+          arguments: [1, 2], [true, false])
+    func timeUnderAMissingPhoto(count: Int, isMissing: Bool) async throws {
+        let server = MockServer { request in
+            if request.path == "/api/auth/check" {
+                return .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#)
+            }
+            return isMissing && request.path.hasSuffix("/1_photo") ? .init(status: 404)
+                : .init(status: 200, body: Self.photo(.green))
+        }
+        let (store, _) = try await session(server)
+        let messages = try (1...count).map { id in
+            try ThreadFixture.decode(#"{"id": \#(id), "date": "2026-02-01T10:00:00Z", "sender_id": 1, "raw_data": {"grouped_id": "7"}, "#
+                + #""media": {"id": "\#(id)_photo", "type": "photo", "url": "/media/r/\#(id)_photo", "width": 600, "height": 400}}"#)
+        }
+        let row = try #require(MessageWindow(newest: messages.reversed(), full: false).rows().first)
+        #expect(row.messages.count == count)
+        let bubble = MessageBubble(row: row, context: ThreadContext(ref: "r", noDownload: false), showsSender: false,
+                                   topicID: nil, anchor: nil)
+        let host = UIHostingController(rootView: bubble.environment(store))
+        let window = try window(host, size: CGSize(width: 300, height: 500))
+        defer { window.isHidden = true }
+        let height = { host.sizeThatFits(in: CGSize(width: 300, height: 500)).height }
+        let picture = height()
+        if isMissing {
+            for _ in 0..<50 where height() < picture + 10 { try await Task.sleep(for: .milliseconds(100)) }
+            #expect(height() > picture + 10, "the time is still on the words")
+        } else {
+            for _ in 0..<50 where server.requests.count < 1 + count { try await Task.sleep(for: .milliseconds(100)) }
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(height() == picture)
+        }
+    }
+
     @Test("A photo an edit replaced shows the new picture, though its key stays")
     func replacedPhoto() async throws {
         let isReplaced = Mutex(false)
@@ -89,6 +123,40 @@ struct ThreadPictureTests {
         isReplaced.withLock { $0 = true }
         host.rootView = try tile("/media/r/1_photo?v=2")
         #expect(try await shows { $0.r > 0.8 && $0.g < 0.2 }, "the old picture stayed")
+    }
+
+    @Test("The viewer asks for the replaced file too, while the old one still loads")
+    func replacedInTheViewer() async throws {
+        let server = MockServer { request in
+            if request.path == "/api/auth/check" {
+                return .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#)
+            }
+            return request.query["v"] == "2" ? .init(status: 200, body: Self.photo(.magenta))
+                : .init(status: 200, body: Self.photo(.green), delay: 20)
+        }
+        let (store, session) = try await session(server)
+        let loader = MediaLoader.current(for: session, in: store)
+        let old = [Endpoint.media(ref: "r", key: "1_photo"), .thumbnail(size: .large, ref: "r", key: "1_photo")]
+            .map { endpoint in
+                Task { try await loader.image(for: endpoint, maxPixelSize: endpoint == .media(ref: "r", key: "1_photo") ? 4096 : 400) }
+            }
+        defer { for load in old { load.cancel() } }
+        for _ in 0..<500 where server.requests.count(where: { $0.path.hasPrefix("/media/") }) < 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let media = try #require(try ThreadFixture.decode(#"{"id": 1, "date": "2026-02-01T10:00:00Z", "media": {"id": "1_photo", "#
+            + #""type": "photo", "url": "/media/r/1_photo?v=2", "width": 600, "height": 1000}}"#).media)
+        let viewer = MediaViewer(target: MediaTarget(ref: "r", messageID: 1, media: media), canShare: true).environment(store)
+        let window = try window(UIHostingController(rootView: viewer), size: CGSize(width: 375, height: 700))
+        defer { window.isHidden = true }
+        var shown = CGRect.null
+        for _ in 0..<50 where shown.height < 200 {
+            try await Task.sleep(for: .milliseconds(100))
+            shown = try Pixels(window).bounds { $0.r > 0.8 && $0.g < 0.2 && $0.b > 0.8 }
+        }
+        #expect(shown.height > 200, "the replaced photo shows only \(shown)")
+        #expect(Set(server.requests.filter { $0.query["v"] == "2" }.map(\.path))
+            == ["/media/r/1_photo", "/media/thumb/400/r/1_photo"])
     }
 
     /// Opens a thread at a message of its album of ten portrait photos, messages 21 to 30. The photo of the hit is

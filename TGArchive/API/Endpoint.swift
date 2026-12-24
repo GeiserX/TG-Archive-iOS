@@ -34,8 +34,10 @@ enum Endpoint: Hashable, Sendable {
     case messages(ref: String, limit: Int = 50, cursor: MessageCursor = .newest, topicID: Int? = nil)
     case search(query: String, limit: Int = 20, offset: Int = 0)
     case stats
-    case media(ref: String, key: String)
-    case thumbnail(size: ThumbnailSize, ref: String, key: String)
+    /// `version` changes when an edit puts another file under the same key (`MessageMedia.version`). The server
+    /// ignores it; it keeps the two files apart in the app and in its cache.
+    case media(ref: String, key: String, version: String? = nil)
+    case thumbnail(size: ThumbnailSize, ref: String, key: String, version: String? = nil)
     case avatar(ref: String)
     case senderAvatar(ref: String, messageID: Int)
 
@@ -75,8 +77,8 @@ enum Endpoint: Hashable, Sendable {
         case let .messages(ref, _, _, _): ["api", "chats", ref, "messages"]
         case .search: ["api", "search", "messages"]
         case .stats: ["api", "stats"]
-        case let .media(ref, key): ["media", ref, key]
-        case let .thumbnail(size, ref, key): ["media", "thumb", String(size.rawValue), ref, key]
+        case let .media(ref, key, _): ["media", ref, key]
+        case let .thumbnail(size, ref, key, _): ["media", "thumb", String(size.rawValue), ref, key]
         case let .avatar(ref): ["media", "avatar", ref]
         case let .senderAvatar(ref, messageID): ["media", "avatar", ref, String(messageID)]
         }
@@ -110,6 +112,8 @@ enum Endpoint: Hashable, Sendable {
             return [URLQueryItem(name: "q", value: query),
                     URLQueryItem(name: "limit", value: String(limit)),
                     URLQueryItem(name: "offset", value: String(offset))]
+        case let .media(_, _, version?), let .thumbnail(_, _, _, version?):
+            return [URLQueryItem(name: "v", value: version)]
         default:
             return []
         }

@@ -49,7 +49,15 @@ final class MockServer: Sendable {
 
     let host: String
     let address: ServerAddress
-    private let state: Mutex<(handler: Handler, requests: [Recorded])>
+    /// The handler sits in a struct: a bare closure in a `Mutex` gets one more wrapper at every access, and a test
+    /// that polls `requests` made calling it overflow the stack.
+    private struct State {
+        struct Answer { let call: Handler }
+        var answer: Answer
+        var requests: [Recorded] = []
+    }
+
+    private let state: Mutex<State>
     /// How many bodies went out, repeats included.
     private let sent = Mutex(0)
     var bodiesSent: Int { sent.withLock { $0 } }
@@ -58,12 +66,12 @@ final class MockServer: Sendable {
     init(prefix: String = "", handler: @escaping Handler = { _ in Response(status: 404) }) {
         host = "t\(UUID().uuidString.lowercased().prefix(12)).mock.invalid"
         address = ServerAddress.parse("https://\(host)\(prefix)")!.address
-        state = Mutex((handler, []))
+        state = Mutex(State(answer: .init(call: handler)))
         MockURLProtocol.register(self)
     }
 
     func respond(_ handler: @escaping Handler) {
-        state.withLock { $0.handler = handler }
+        state.withLock { $0.answer = .init(call: handler) }
     }
 
     var requests: [Recorded] { state.withLock { $0.requests } }
@@ -71,11 +79,11 @@ final class MockServer: Sendable {
     func requests(to path: String) -> [Recorded] { requests.filter { $0.path == path } }
 
     fileprivate func handle(_ recorded: Recorded) -> Response {
-        let handler = state.withLock { state in
+        let answer = state.withLock { state in
             state.requests.append(recorded)
-            return state.handler
+            return state.answer
         }
-        return handler(recorded)
+        return answer.call(recorded)
     }
 
     /// A session configuration whose requests reach the mock servers.

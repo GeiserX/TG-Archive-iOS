@@ -29,7 +29,7 @@ struct SharedMediaFile: Transferable {
     }
 
     fileprivate func download() async throws -> SentTransferredFile {
-        let url = try await loader.file(ref: target.ref, key: target.media.key, fileName: target.media.fileName)
+        let url = try await loader.file(ref: target.ref, media: target.media)
         return SentTransferredFile(url)
     }
 

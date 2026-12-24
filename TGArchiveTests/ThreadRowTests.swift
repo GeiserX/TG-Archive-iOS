@@ -94,7 +94,8 @@ struct ThreadRowTests {
 
     @Test("An album has the same rows at every width, so the tiles measured at the widest cover the ones shown")
     func oneGrid() {
-        for ratios: [CGFloat] in [[1.5, 1.5, 2, 2], [0.75, 1.78, 0.75, 1.78, 1], [1, 1, 1, 1, 1, 1, 1], [2, 0.6, 1.3]] {
+        for ratios: [CGFloat] in [[1.5, 1.5, 2, 2], [0.75, 1.78, 0.75, 1.78, 1], [1, 1, 1, 1, 1, 1, 1], [2, 0.6, 1.3],
+                                  [0.75, 0.75, 1.5, 0.6, 0.6]] {
             let widest = AlbumGrid(ratios: ratios, width: 380)
             for width in stride(from: AlbumGrid.narrowestGrid, through: 380, by: 5) {
                 let grid = AlbumGrid(ratios: ratios, width: width)

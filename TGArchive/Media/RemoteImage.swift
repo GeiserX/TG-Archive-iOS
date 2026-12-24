@@ -39,7 +39,7 @@ struct RemoteImage<Content: View, Placeholder: View>: View {
                 placeholder(failure)
             }
         }
-        .task(id: endpoint) {
+        .task(id: Load(id: endpoint, maxPixelSize: maxPixelSize)) {
             failure = nil
             guard let store, case let .ready(session) = store.phase else { return }
             let loader = MediaLoader.current(for: session, in: store)
@@ -56,6 +56,19 @@ struct RemoteImage<Content: View, Placeholder: View>: View {
     }
 }
 
+/// What a view loads. A tile that grows, when an older page adds photos to its album, needs more pixels and loads
+/// again; the picture it has stays until then.
+private struct Load<ID: Equatable>: Equatable {
+    let id: ID
+    let maxPixelSize: Int
+}
+
+/// Whether a picture's place holds words instead (`MediaStatusTile`), so the time goes under it, not on them.
+struct ShowsStatusWords: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 /// A photo in a thread: its thumbnail at once, then the original at the cell's own pixel size
 /// (`MediaLoader.photo`). A cell scrolled away cancels both.
 struct PhotoImage: View {
@@ -68,13 +81,8 @@ struct PhotoImage: View {
     @State private var loaded: (key: String, image: UIImage)?
     @State private var failure: MediaFailure?
 
-    private var id: String { "\(ref)/\(media.key)" }
-
-    /// A tile that grows, when an older page adds photos to its album, needs more pixels and loads again.
-    private struct Load: Equatable {
-        let id: String
-        let maxPixelSize: Int
-    }
+    /// With the version: an edit can put another file under the same key, and the old picture must go.
+    private var id: String { "\(ref)/\(media.key)/\(media.version ?? "")" }
 
     var body: some View {
         Group {
@@ -82,6 +90,7 @@ struct PhotoImage: View {
                 Image(uiImage: loaded.image).resizable().scaledToFill()
             } else {
                 MediaStatusTile(failure: failure)
+                    .preference(key: ShowsStatusWords.self, value: failure != nil)
             }
         }
         .task(id: Load(id: id, maxPixelSize: maxPixelSize)) {
@@ -89,7 +98,7 @@ struct PhotoImage: View {
             guard let store, case let .ready(session) = store.phase else { return }
             do {
                 try await MediaLoader.current(for: session, in: store)
-                    .photo(ref: ref, key: media.key, maxPixelSize: maxPixelSize,
+                    .photo(ref: ref, key: media.key, version: media.version, maxPixelSize: maxPixelSize,
                            originalPixelSize: MediaFrame.longSide(media), originalBytes: media.fileSize) { image in
                         // A row that comes back on screen loads again; its thumbnail must not replace the sharper picture.
                         let sharper = loaded.map { $0.key == id && $0.image.longSide > image.longSide } ?? false

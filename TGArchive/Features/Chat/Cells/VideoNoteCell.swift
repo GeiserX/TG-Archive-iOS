@@ -33,7 +33,7 @@ struct VideoNoteCell: View {
     }
 
     private var circle: some View {
-        RemoteImage(endpoint: .thumbnail(size: .large, ref: context.ref, key: media.key),
+        RemoteImage(endpoint: media.thumbnail(in: context.ref),
                     maxPixelSize: Int((diameter * displayScale).rounded(.up))) { image in
             image.resizable().scaledToFill()
         } placeholder: { _ in

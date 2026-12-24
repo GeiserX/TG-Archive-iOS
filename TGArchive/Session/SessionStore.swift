@@ -81,6 +81,7 @@ final class SessionStore {
     @ObservationIgnored private let configuration: URLSessionConfiguration
     @ObservationIgnored private let cache: URLCache
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private var stopSteps: [@MainActor () async -> Void] = []
     @ObservationIgnored private var wipeSteps: [@MainActor () async -> Void] = []
     /// The wipe of the session that just ended; a new sign-in waits for it.
     @ObservationIgnored private var teardown: Task<Void, Never>?
@@ -106,6 +107,12 @@ final class SessionStore {
         self.configuration = configuration
         self.cache = cache
         self.now = now
+    }
+
+    /// Adds a step that stops the session's own work. It runs as soon as the session is over, before the sign-out call
+    /// to the server, which can take seconds, and again when the wipe starts.
+    func addStopStep(_ step: @escaping @MainActor () async -> Void) {
+        stopSteps.append(step)
     }
 
     /// Adds a step to the local wipe that runs on sign-out and when the session ends: the media loader's
@@ -331,6 +338,7 @@ final class SessionStore {
             stored = try? vault.load()
         }
         guard let stored else { return }
+        await stopWork()
         if stored.cookie != nil {
             let logoutClient = client ?? makeClient(stored.server, cookie: stored.cookie)
             lastSignOutWasLocalOnly = !(await logout(using: logoutClient))
@@ -351,6 +359,7 @@ final class SessionStore {
             : .signIn(stored.server, prefilledToken: nil, reason: nil)
         deleteStored()
         let finished = Task {
+            await self.stopWork()
             if stored.cookie != nil {
                 self.lastSignOutWasLocalOnly = !(await self.logout(using: session.client))
             }
@@ -390,9 +399,15 @@ final class SessionStore {
         }
     }
 
+    private func stopWork() async {
+        for step in stopSteps { await step() }
+    }
+
     /// The native form of the server's `Clear-Site-Data: "cache"`, plus everything else the session left.
     private func wipeLocal(client: APIClient?) async {
         deleteStored()
+        // Before the client ends: a download it cancels would give its turn to one that waits.
+        await stopWork()
         cache.removeAllCachedResponses()
         // Never `invalidateAndCancel()` here: views still holding this client would crash on their next request.
         client?.end()
