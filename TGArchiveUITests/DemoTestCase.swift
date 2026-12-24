@@ -126,7 +126,9 @@ class DemoTestCase: XCTestCase {
         XCTAssertTrue(element("signin.submit").waitForExistence(timeout: 20), "the demo server did not answer",
                       file: file, line: line)
         let url = URL(string: demoURL)
-        let shown = [url?.host(), url?.port.map(String.init)].compactMap(\.self).joined(separator: ":")
+        // Without the port when it is the scheme's own, as the app shows it.
+        let port = url?.port.flatMap { $0 == (url?.scheme == "https" ? 443 : 80) ? nil : String($0) }
+        let shown = [url?.host(), port].compactMap(\.self).joined(separator: ":")
         XCTAssertEqual(element("signin.server").label, shown, file: file, line: line)
     }
 
