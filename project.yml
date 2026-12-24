@@ -31,7 +31,7 @@ targets:
     info:
       path: TGArchive/Info.plist
       properties:
-        CFBundleDisplayName: TG Archive
+        CFBundleDisplayName: Archive TG
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, es]
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -41,8 +41,8 @@ targets:
         # Plain http is allowed only to local-network addresses; never NSAllowsArbitraryLoads.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: TG Archive connects to your archive server when you enter an address on your local network.
-        NSPhotoLibraryAddUsageDescription: TG Archive saves a photo or video you share from the archive to your photo library.
+        NSLocalNetworkUsageDescription: Archive TG connects to your archive server when you enter an address on your local network.
+        NSPhotoLibraryAddUsageDescription: Archive TG saves a photo or video you share from the archive to your photo library.
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationSceneManifest:

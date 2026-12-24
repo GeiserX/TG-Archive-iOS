@@ -1,5 +1,5 @@
 /* App name, shown on the connect and About screens. */
-"app.name" = "TG Archive";
+"app.name" = "Archive TG";
 
 /* Errors from the archive server, one per kind (APIError.message). */
 "api.error.unauthorized" = "Tu sesión en este servidor ha terminado. Puede que haya caducado, que se haya cerrado en otro sitio o que el enlace se haya revocado. Vuelve a iniciar sesión.";
@@ -32,7 +32,7 @@
 "common.cancel" = "Cancelar";
 
 /* Connect screen. */
-"connect.intro" = "TG Archive lee las copias de Telegram-Archive, un servidor de código abierto que instalas tú. Escribe su dirección para leer aquí tu archivo.";
+"connect.intro" = "Archive TG lee las copias de Telegram-Archive, un servidor de código abierto que instalas tú. Escribe su dirección para leer aquí tu archivo.";
 "connect.docs" = "¿Qué es Telegram-Archive?";
 "connect.address.label" = "Dirección del servidor";
 "connect.address.prompt" = "archive.example.com";
@@ -64,7 +64,7 @@
 "signin.token.prompt" = "Enlace compartido o token";
 "signin.token.footer" = "Pega el enlace completo o solo su token.";
 "signin.submit" = "Iniciar sesión";
-"signin.footer.oneSession" = "TG Archive mantiene una sola sesión en tu servidor y la cierra cuando sales, así que nunca expulsa la sesión de tu navegador.";
+"signin.footer.oneSession" = "Archive TG mantiene una sola sesión en tu servidor y la cierra cuando sales, así que nunca expulsa la sesión de tu navegador.";
 "signin.notice.expired" = "Tu sesión ha caducado. Vuelve a iniciar sesión.";
 "signin.notice.localSignOut" = "No se pudo contactar con tu servidor al cerrar la sesión, así que allí sigue abierta hasta que caduque.";
 
@@ -104,19 +104,19 @@
 "settings.about" = "Acerca de";
 "settings.signOut" = "Cerrar sesión";
 "settings.signOut.confirm.title" = "¿Cerrar sesión en este servidor?";
-"settings.signOut.confirm.message" = "TG Archive cierra su sesión en tu servidor y elimina todo lo que guardó en este dispositivo.";
+"settings.signOut.confirm.message" = "Archive TG cierra su sesión en tu servidor y elimina todo lo que guardó en este dispositivo.";
 "settings.disconnect" = "Desconectar";
 "settings.disconnect.confirm.title" = "¿Desconectar de este servidor?";
-"settings.disconnect.confirm.message" = "TG Archive elimina todo lo que guardó en este dispositivo.";
+"settings.disconnect.confirm.message" = "Archive TG elimina todo lo que guardó en este dispositivo.";
 
 /* About. */
 "about.title" = "Acerca de";
 "about.version %@" = "Versión %@";
-"about.disclaimer" = "TG Archive forma parte del proyecto de código abierto Telegram-Archive y es independiente de Telegram. Lee copias de seguridad hechas por Telegram-Archive, un servidor que instalas tú, que usa la API de Telegram.";
+"about.disclaimer" = "Archive TG forma parte del proyecto de código abierto Telegram-Archive y es independiente de Telegram. Lee copias de seguridad hechas por Telegram-Archive, un servidor que instalas tú, que usa la API de Telegram.";
 "about.privacy" = "Política de privacidad";
 "about.source" = "Código fuente";
 "about.license" = "Licencia (GPL-3.0-or-later)";
-"about.license.footer" = "TG Archive es software libre bajo la Licencia Pública General de GNU, versión 3 o posterior. El código fuente de cada versión es público.";
+"about.license.footer" = "Archive TG es software libre bajo la Licencia Pública General de GNU, versión 3 o posterior. El código fuente de cada versión es público.";
 
 /* Chat list (tab Chats). */
 "chats.title" = "Chats";

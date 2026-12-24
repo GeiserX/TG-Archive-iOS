@@ -15,6 +15,6 @@ final class LaunchTests: XCTestCase {
         }
         let title = app.staticTexts["root.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
-        XCTAssertEqual(title.label, "TG Archive")
+        XCTAssertEqual(title.label, "Archive TG")
     }
 }
