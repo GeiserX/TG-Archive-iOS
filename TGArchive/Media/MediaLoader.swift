@@ -80,8 +80,9 @@ actor MediaLoader {
         // A limited load is never shared with one that has no limit.
         let key = "\(request.url?.absoluteString ?? "")#\(maxPixelSize)\(limit == nil ? "" : "#limited")"
         let flight: Flight
-        if let existing = inFlight[key], existing.join() {
-            flight = existing
+        let place: Flight.Place
+        if let existing = inFlight[key], let joined = existing.join() {
+            (flight, place) = (existing, joined)
         } else {
             let session = client.urlSession
             // Isolated to this actor; the fetch and the decode hop off it.
@@ -95,15 +96,10 @@ actor MediaLoader {
                 if let cacheKey { self.images.setObject(image, forKey: cacheKey, cost: image.decodedBytes) }
                 return image
             }
-            flight = Flight(task: task)
+            (flight, place) = Flight.start(task)
             inFlight[key] = flight
         }
-        let result = await withTaskCancellationHandler {
-            await flight.task.result
-        } onCancel: {
-            flight.leave()
-        }
-        if !Task.isCancelled { flight.leave() }
+        let result = await place.result()
         if inFlight[key] === flight, flight.isOver { inFlight[key] = nil }
         switch result {
         case let .success(image):
@@ -294,19 +290,25 @@ final class Flight: Sendable {
     let task: Task<UIImage, any Error>
     private let state = Mutex((waiters: 1, isOver: false))
 
-    /// Starts with one view waiting, the one that made it.
-    init(task: Task<UIImage, any Error>) { self.task = task }
+    private init(task: Task<UIImage, any Error>) { self.task = task }
 
-    /// False once nobody waited any more: the load is cancelled or done, and the caller starts its own.
-    func join() -> Bool {
-        state.withLock {
+    /// Starts with one view waiting, the one that made it.
+    static func start(_ task: Task<UIImage, any Error>) -> (Flight, Place) {
+        let flight = Flight(task: task)
+        return (flight, Place(flight))
+    }
+
+    /// Nil once nobody waited any more: the load is cancelled or done, and the caller starts its own.
+    func join() -> Place? {
+        let joined = state.withLock {
             if !$0.isOver { $0.waiters += 1 }
             return !$0.isOver
         }
+        return joined ? Place(self) : nil
     }
 
     /// The last waiter to leave before the load ends cancels it.
-    func leave() {
+    private func leave() {
         let isLast = state.withLock {
             $0.waiters -= 1
             if $0.waiters == 0 { $0.isOver = true }
@@ -316,6 +318,35 @@ final class Flight: Sendable {
     }
 
     var isOver: Bool { state.withLock { $0.isOver } }
+
+    /// One view's wait. It leaves exactly once: a cancellation can come before the load ends, after it, or never.
+    final class Place: Sendable {
+        private let flight: Flight
+        private let hasLeft = Mutex(false)
+
+        fileprivate init(_ flight: Flight) { self.flight = flight }
+
+        /// The load's result, or its cancellation when this view was the last to give up. `beforeLeaving` lets a
+        /// test act between the end of the load and the leaving.
+        func result(beforeLeaving: () -> Void = {}) async -> Result<UIImage, any Error> {
+            let result = await withTaskCancellationHandler {
+                await flight.task.result
+            } onCancel: {
+                leave()
+            }
+            beforeLeaving()
+            leave()
+            return result
+        }
+
+        func leave() {
+            let isFirst = hasLeft.withLock { left in
+                defer { left = true }
+                return !left
+            }
+            if isFirst { flight.leave() }
+        }
+    }
 }
 
 extension MediaLoader {

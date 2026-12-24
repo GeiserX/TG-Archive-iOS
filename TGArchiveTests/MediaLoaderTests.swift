@@ -297,16 +297,28 @@ struct MediaLoaderTests {
 
     @Test("A load the last view just gave up takes no other")
     func abandonedLoad() async throws {
-        let flight = Flight(task: Task {
+        let (flight, first) = Flight.start(Task {
             try await Task.sleep(for: .seconds(30))
             return UIImage()
         })
-        #expect(flight.join())
-        flight.leave()
-        #expect(!flight.task.isCancelled && !flight.isOver)
-        flight.leave()
+        let second = try #require(flight.join())
+        first.leave()
+        first.leave()
+        #expect(!flight.task.isCancelled && !flight.isOver, "one view left twice and took the other's load away")
+        second.leave()
         #expect(flight.task.isCancelled)
-        #expect(!flight.join(), "a view joined a cancelled load and would wait for a picture that never comes")
+        #expect(flight.join() == nil, "a view joined a cancelled load and would wait for a picture that never comes")
+    }
+
+    @Test("A view cancelled just after the load ended still leaves it")
+    func cancelledAfterTheLoad() async {
+        let (flight, place) = Flight.start(Task { UIImage() })
+        await Task {
+            _ = await place.result(beforeLeaving: { withUnsafeCurrentTask { $0?.cancel() } })
+            #expect(Task.isCancelled)
+        }.value
+        #expect(flight.isOver, "the finished load stays, and every later view gets its old result")
+        #expect(flight.join() == nil)
     }
 
     @Test("A picture that was decoding when the cache was purged does not fill it again")
