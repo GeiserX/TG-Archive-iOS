@@ -9,13 +9,13 @@ final class SignInModel {
         case shareLink
     }
 
-    var method: Method
-    var username: String
-    var password = ""
+    var method: Method { didSet { if method != oldValue { forgetError() } } }
+    var username: String { didSet { if username != oldValue { forgetError() } } }
+    var password = "" { didSet { if password != oldValue { forgetError() } } }
     /// Shows the password as plain text, so a pasted one can be checked before it is sent.
     var revealsPassword = false
     /// A share link or a bare token, as typed or pasted.
-    var token: String
+    var token: String { didSet { if token != oldValue { forgetError() } } }
     private(set) var error: SessionError?
     /// After a 429 the button stays off for a minute. Nothing is ever retried on its own.
     private(set) var isLockedOut = false
@@ -80,6 +80,11 @@ final class SignInModel {
             self.error = error
             if error == .api(.rateLimited) { lockOut() }
         }
+    }
+
+    /// What the last attempt said is about what was typed then. Only the wait after too many attempts still holds.
+    private func forgetError() {
+        if !isLockedOut { error = nil }
     }
 
     private func lockOut() {

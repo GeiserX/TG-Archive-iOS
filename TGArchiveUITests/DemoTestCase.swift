@@ -125,7 +125,9 @@ class DemoTestCase: XCTestCase {
         app.buttons["connect.continue"].tap()
         XCTAssertTrue(element("signin.submit").waitForExistence(timeout: 20), "the demo server did not answer",
                       file: file, line: line)
-        XCTAssertEqual(element("signin.server").label, URL(string: demoURL)?.host(), file: file, line: line)
+        let url = URL(string: demoURL)
+        let shown = [url?.host(), url?.port.map(String.init)].compactMap(\.self).joined(separator: ":")
+        XCTAssertEqual(element("signin.server").label, shown, file: file, line: line)
     }
 
     /// Signs in with a username and password and fails unless the archive opens.

@@ -68,4 +68,13 @@ struct ServerAddressTests {
         #expect(!address.isHTTPS)
         #expect(try #require(ServerAddress.parse("example.com")).address.isHTTPS)
     }
+
+    @Test("The port shows beside the host when it is not the scheme's own", arguments: [
+        ("http://archive.local:8000/x", "archive.local:8000"), ("https://example.com:80", "example.com:80"),
+        ("https://example.com:443", "example.com"), ("http://example.com:80", "example.com"),
+        ("example.com", "example.com"), ("http://[fd00::1]:8000", "[fd00::1]:8000"),
+    ])
+    func hostAndPort(_ typed: String, _ shown: String) throws {
+        #expect(try #require(ServerAddress.parse(typed)).address.hostAndPort == shown)
+    }
 }

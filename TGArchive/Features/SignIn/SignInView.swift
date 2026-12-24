@@ -106,7 +106,7 @@ struct SignInView: View {
 
             Section {
                 LabeledContent {
-                    Text(verbatim: server.host)
+                    Text(verbatim: server.hostAndPort)
                         .accessibilityIdentifier("signin.server")
                 } label: {
                     Text("signin.server")

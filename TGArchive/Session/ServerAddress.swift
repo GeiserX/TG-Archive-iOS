@@ -15,6 +15,12 @@ struct ServerAddress: Hashable, Sendable, Codable {
     /// The host as shown to the user ("where the password goes").
     var host: String { baseURL.host(percentEncoded: false) ?? baseURL.absoluteString }
 
+    /// The host, with the port when it is not the scheme's own.
+    var hostAndPort: String {
+        guard let port = baseURL.port, port != (isHTTPS ? 443 : 80) else { return host }
+        return host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)"
+    }
+
     var isHTTPS: Bool { baseURL.scheme == "https" }
 
     /// Accepts `host`, `host:8000`, `http(s)://host[:port][/prefix]` and a share link

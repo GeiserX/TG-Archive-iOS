@@ -128,6 +128,33 @@ struct SignInModelTests {
         #expect(store.phase == .signIn(server.address, prefilledToken: nil, reason: nil))
     }
 
+    @Test("An error goes away with another way to sign in or an edit, and stays until then")
+    func errorBelongsToWhatWasTyped() async throws {
+        let server = MockServer { request in
+            ["/api/login", "/auth/token"].contains(request.path)
+                ? .json(#"{"detail": "Invalid"}"#, status: 401)
+                : .json(#"{"authenticated": false, "auth_required": true}"#)
+        }
+        let store = try await signInStore(server)
+        let model = SignInModel(prefilledToken: nil, username: "admin")
+        model.password = "wrong"
+        model.token = "old"
+        let changes: [(SignInModel.Method, (SignInModel) -> Void)] = [
+            (.account, { $0.method = .shareLink }), (.account, { $0.username += "x" }), (.account, { $0.password += "x" }),
+            (.shareLink, { $0.method = .account }), (.shareLink, { $0.token += "x" }),
+        ]
+        for (index, (method, change)) in changes.enumerated() {
+            model.method = method
+            await model.submit(using: store)
+            #expect(model.error != nil)
+            // A field can write back the text it already has.
+            model.username = model.username
+            #expect(model.error != nil)
+            change(model)
+            #expect(model.error == nil, "change \(index) left the error")
+        }
+    }
+
     @Test("A 429 turns the button off for the lockout, sends nothing more, then turns it back on")
     func rateLimitLockout() async throws {
         let server = MockServer { request in
@@ -142,6 +169,9 @@ struct SignInModelTests {
         #expect(model.error == .api(.rateLimited))
         #expect(model.isLockedOut)
         #expect(!model.canSubmit)
+        model.method = .account
+        model.method = .shareLink
+        #expect(model.error == .api(.rateLimited), "the button is off and nothing says why")
 
         await model.submit(using: store)
         #expect(server.requests(to: "/auth/token").count == 1)
