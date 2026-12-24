@@ -160,13 +160,24 @@ struct BubbleText: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             // A no-break space keeps the time in one piece with the gap before it.
-            Text("\(Text(text))\(Text(verbatim: "\u{00A0}\u{00A0}"))\(footer.line())")
+            Text("\(Text(Self.lastWordsJoined(text)))\(Text(verbatim: "\u{00A0}\u{00A0}"))\(footer.line())")
                 .fixedSize(horizontal: false, vertical: true)
                 .hidden()
                 .accessibilityHidden(true)
             footer
         }
         .font(.body)
+    }
+
+    /// The text with a no-break space before its last word. The system never leaves one word alone on a last line: it
+    /// moves the word before it down too. The probe's last line holds the time as well, so it would not do that, and
+    /// the time landed on the text.
+    static func lastWordsJoined(_ text: AttributedString) -> AttributedString {
+        var joined = text
+        if let space = joined.characters.lastIndex(where: \.isWhitespace), joined.characters[space] == " " {
+            joined.characters.replaceSubrange(space...space, with: "\u{00A0}")
+        }
+        return joined
     }
 
     /// True when the last strong character of the text is Hebrew or Arabic: its last line then ends on the left.

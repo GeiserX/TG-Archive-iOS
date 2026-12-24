@@ -44,6 +44,12 @@ actor MediaLoader {
     private let sessionEnded: SessionEnded
     private let images = NSCache<NSString, UIImage>()
     private var inFlight: [String: Flight] = [:]
+    /// Originals run a few at a time, so a thread full of photos cannot fill the memory with their files.
+    static let originalsAtOnce = 3
+    /// A cell never downloads a larger file; the viewer does. Telegram's own limit for a photo is the same.
+    static let largestOriginal = 10 * 1024 * 1024
+    private var originalsRunning = 0
+    private var originalsWaiting: [(id: UUID, turn: CheckedContinuation<Bool, Never>)] = []
 
     init(client: APIClient, files: FileStore = .shared, sessionEnded: @escaping SessionEnded) {
         self.client = client
@@ -96,8 +102,9 @@ actor MediaLoader {
     ///
     /// The original is asked for only when the thumbnail is smaller than the cell and than the photo itself
     /// (`originalPixelSize`, its long side, when the archive knows it), and never once the server refused the
-    /// thumbnail. When the original does not load, the thumbnail stays and nothing fails.
-    func photo(ref: String, key: String, maxPixelSize: Int, originalPixelSize: Int?,
+    /// thumbnail. A file over `largestOriginal` (`originalBytes`, when the archive knows it) stays on its thumbnail
+    /// too. When the original does not load, the thumbnail stays and nothing fails.
+    func photo(ref: String, key: String, maxPixelSize: Int, originalPixelSize: Int?, originalBytes: Int? = nil,
                show: @MainActor (UIImage) -> Void) async throws(MediaFailure) {
         var thumbnail: UIImage?
         do {
@@ -108,11 +115,42 @@ actor MediaLoader {
             // The server made no thumbnail; the original can still be there.
         }
         let wanted = min(maxPixelSize, originalPixelSize ?? .max)
-        if let thumbnail, thumbnail.longSide >= wanted { return }
+        if let thumbnail, thumbnail.longSide >= wanted || (originalBytes ?? 0) > Self.largestOriginal { return }
+        guard await startOriginal() else { throw .failed(.transport(.cancelled)) }
+        defer { finishOriginal() }
         do {
             await show(try await image(for: .media(ref: ref, key: key), maxPixelSize: maxPixelSize))
         } catch {
             if thumbnail == nil { throw error }
+        }
+    }
+
+    /// Waits for a turn to load an original. False when the cell went away first.
+    private func startOriginal() async -> Bool {
+        if Task.isCancelled { return false }
+        if originalsRunning < Self.originalsAtOnce {
+            originalsRunning += 1
+            return true
+        }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { originalsWaiting.append((id, $0)) }
+        } onCancel: {
+            Task { await self.stopWaiting(id) }
+        }
+    }
+
+    private func stopWaiting(_ id: UUID) {
+        guard let index = originalsWaiting.firstIndex(where: { $0.id == id }) else { return }
+        originalsWaiting.remove(at: index).turn.resume(returning: false)
+    }
+
+    /// Hands the turn to the next photo.
+    private func finishOriginal() {
+        if originalsWaiting.isEmpty {
+            originalsRunning -= 1
+        } else {
+            originalsWaiting.removeFirst().turn.resume(returning: true)
         }
     }
 
@@ -230,11 +268,14 @@ extension MediaLoader {
     @MainActor
     private enum Registry {
         static var loader: MediaLoader?
-        static var wiredStores: [ObjectIdentifier] = []
+        /// Weak references, not identifiers: a new store can take the address of one that is gone.
+        static var wiredStores: [WiredStore] = []
+
+        struct WiredStore { weak var store: SessionStore? }
 
         static func loader(for session: Session, in store: SessionStore) -> MediaLoader {
-            if !wiredStores.contains(ObjectIdentifier(store)) {
-                wiredStores.append(ObjectIdentifier(store))
+            if !wiredStores.contains(where: { $0.store === store }) {
+                wiredStores.append(WiredStore(store: store))
                 store.addWipeStep { await Registry.wipe() }
             }
             if let loader, loader.client === session.client { return loader }

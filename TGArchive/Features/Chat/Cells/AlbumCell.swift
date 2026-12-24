@@ -18,6 +18,7 @@ struct AlbumCell: View {
             ForEach(Array(members.enumerated()), id: \.element.message.id) { index, member in
                 MediaTile(message: member.message, media: member.media, context: context, box: boxes[index].size,
                           position: (index + 1, members.count))
+                    .id(AlbumTileID(messageID: member.message.id))
                     // The first message's id is the bubble's own.
                     .accessibilityIdentifier(index == 0 ? "" : "message.\(member.message.id)")
             }

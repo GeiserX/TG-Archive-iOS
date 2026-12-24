@@ -11,6 +11,8 @@ final class MockServer: Sendable {
         var body = Data()
         /// When set, the request fails with this transport error instead of answering.
         var failure: URLError.Code?
+        /// Seconds before the answer. Unlike a sleep in the handler, it lets other requests in meanwhile.
+        var delay: TimeInterval = 0
 
         static func json(_ text: String, status: Int = 200, headers: [String: String] = [:]) -> Response {
             Response(status: status, headers: headers.merging(["Content-Type": "application/json"]) { a, _ in a },
@@ -116,12 +118,24 @@ final class MockURLProtocol: URLProtocol {
         }
         let http = HTTPURLResponse(url: url, statusCode: response.status, httpVersion: "HTTP/1.1",
                                    headerFields: response.headers)!
+        guard response.delay > 0 else { return answer(http, body: response.body) }
+        // The timer runs on the loading thread, where the client expects its calls.
+        let timer = Timer(timeInterval: response.delay, repeats: false) { [weak self] _ in
+            self?.answer(http, body: response.body)
+        }
+        self.timer = timer
+        RunLoop.current.add(timer, forMode: .common)
+    }
+
+    private var timer: Timer?
+
+    private func answer(_ http: HTTPURLResponse, body: Data) {
         client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: response.body)
+        client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    override func stopLoading() {}
+    override func stopLoading() { timer?.invalidate() }
 
     private static func read(_ stream: InputStream) -> Data {
         stream.open()

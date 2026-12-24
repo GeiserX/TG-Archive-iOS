@@ -34,7 +34,14 @@ enum MediaFrame {
             let fill = max(box.width / CGFloat(width), box.height / CGFloat(height))
             long = CGFloat(max(width, height)) * fill
         }
-        return min(Int((long * scale).rounded(.up)), 2400)
+        // Bounded before it becomes an Int: an absurd size from a server would not fit in one.
+        return Int(min((long * scale).rounded(.up), 2400))
+    }
+
+    /// The file's own long side in pixels, or nil unless the archive knows both sides: one alone can be the short one.
+    static func longSide(_ media: MessageMedia) -> Int? {
+        guard let width = media.width, let height = media.height, width > 0, height > 0 else { return nil }
+        return max(width, height)
     }
 
     /// `m:ss`, or `h:mm:ss` from an hour.

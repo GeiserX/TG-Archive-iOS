@@ -70,6 +70,12 @@ struct PhotoImage: View {
 
     private var id: String { "\(ref)/\(media.key)" }
 
+    /// A tile that grows, when an older page adds photos to its album, needs more pixels and loads again.
+    private struct Load: Equatable {
+        let id: String
+        let maxPixelSize: Int
+    }
+
     var body: some View {
         Group {
             if let loaded, loaded.key == id {
@@ -78,13 +84,13 @@ struct PhotoImage: View {
                 MediaStatusTile(failure: failure)
             }
         }
-        .task(id: id) {
+        .task(id: Load(id: id, maxPixelSize: maxPixelSize)) {
             failure = nil
             guard let store, case let .ready(session) = store.phase else { return }
-            let known = [media.width, media.height].compactMap(\.self).max()
             do {
                 try await MediaLoader.current(for: session, in: store)
-                    .photo(ref: ref, key: media.key, maxPixelSize: maxPixelSize, originalPixelSize: known) { image in
+                    .photo(ref: ref, key: media.key, maxPixelSize: maxPixelSize,
+                           originalPixelSize: MediaFrame.longSide(media), originalBytes: media.fileSize) { image in
                         // A row that comes back on screen loads again; its thumbnail must not replace the sharper picture.
                         let sharper = loaded.map { $0.key == id && $0.image.longSide > image.longSide } ?? false
                         if !Task.isCancelled, !sharper { loaded = (id, image) }

@@ -1,0 +1,149 @@
+import SwiftUI
+import Testing
+import UIKit
+@testable import TGArchive
+
+/// What a thread draws, read back from the screen's own pixels.
+@MainActor
+@Suite("Thread pictures", .serialized)
+struct ThreadPictureTests {
+    @Test("The time and the length of a deleted video keep their full white")
+    func deletedLabels() async throws {
+        let message = try ThreadFixture.decode(#"{"id": 1, "date": "2026-02-01T10:00:00Z", "sender_id": 1, "is_deleted": 1, "#
+            + #""media": {"id": "1_video", "type": "video", "url": "/media/1", "width": 1200, "height": 800, "duration": 21}}"#)
+        let row = try #require(MessageWindow(newest: [message], full: false).rows().first)
+        let bubble = MessageBubble(row: row, context: ThreadContext(ref: "r", noDownload: false), showsSender: false,
+                                   topicID: nil, anchor: nil)
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let window = try window(UIHostingController(rootView: bubble.frame(width: 300, height: 200).ignoresSafeArea()),
+                                size: frame.size)
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(300))
+        let picture = try Pixels(window)
+        // The dark tile, dimmed or not, is far from white, so the brightest pixels are the labels' own.
+        #expect(picture.brightest(in: CGRect(x: 4, y: 4, width: 50, height: 26)) > 0.95, "the length is dimmed")
+        #expect(picture.brightest(in: CGRect(x: 180, y: 172, width: 116, height: 26)) > 0.95, "the time is dimmed")
+    }
+
+    @Test("A search hit low in a tall album opens with its photo in full view")
+    func hitInATallAlbum() async throws {
+        let hit = 29
+        let server = MockServer { request in
+            switch request.path {
+            case "/api/auth/check":
+                return .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#)
+            case "/api/chats/r/messages":
+                let before = request.query["before_id"].flatMap { Int($0) } ?? 51
+                let after = request.query["after_id"].flatMap { Int($0) } ?? 0
+                let page = (1...50).filter { $0 < before && $0 > after }.reversed().map(Self.message)
+                return .json("[" + page.joined(separator: ",") + "]")
+            case let path where path.hasSuffix("_photo"):
+                return .init(status: 200, body: Self.photo(path.hasSuffix("/\(hit)_photo") ? .magenta : .green))
+            default:
+                return .json(#"{"detail": "Not found"}"#, status: 404)
+            }
+        }
+        let store = FakeArchive.store(vault: MemoryVault(StoredSession(
+            server: server.address, cookie: "c", cookieExpires: nil, username: "family", role: .viewer, noDownload: false)))
+        await store.restore()
+        guard case let .ready(session) = store.phase else {
+            Issue.record("expected a ready session, got \(store.phase)")
+            return
+        }
+        let size = CGSize(width: 375, height: 560)
+        let window = try window(UIHostingController(rootView: ChatView(session: session, ref: "r", title: "Album", anchor: hit)
+            .environment(store)), size: size)
+        defer { window.isHidden = true }
+
+        // Portrait photos: a whole tile is taller than wide.
+        var box = CGRect.null
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(200))
+            box = try Pixels(window).bounds { $0.r > 0.8 && $0.g < 0.2 && $0.b > 0.8 }
+            if box.height > box.width * 1.5 { break }
+        }
+        #expect(box.height > box.width * 1.5, "the photo shows only \(box)")
+        #expect(box.minY > 0 && box.maxY < size.height, "the photo is cut at \(box)")
+    }
+
+    /// Messages 21 to 30 are one album of ten portrait photos.
+    private nonisolated static func message(_ id: Int) -> String {
+        let media = (21...30).contains(id)
+            ? #", "raw_data": {"grouped_id": "77"}, "media": {"id": "\#(id)_photo", "type": "photo", "url": "/media/r/\#(id)_photo", "downloaded": true, "width": 600, "height": 1000}"#
+            : #", "text": "Message \#(id)""#
+        return #"{"id": \#(id), "date": "2026-02-01T10:\#(String(format: "%02d", id)):00Z", "sender_id": 1\#(media)}"#
+    }
+
+    private nonisolated static func photo(_ color: UIColor) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 60, height: 100), format: format).pngData {
+            color.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 60, height: 100))
+        }
+    }
+
+    private func window(_ controller: UIViewController, size: CGSize) throws -> UIWindow {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.overrideUserInterfaceStyle = .dark
+        window.rootViewController = controller
+        window.isHidden = false
+        return window
+    }
+
+    /// A window's pixels, one per point.
+    private struct Pixels {
+        let width: Int
+        let height: Int
+        private var bytes: [UInt8]
+
+        init(_ window: UIWindow) throws {
+            width = Int(window.bounds.width)
+            height = Int(window.bounds.height)
+            bytes = Array(repeating: 0, count: width * height * 4)
+            let (width, height) = (width, height)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 3
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let cgImage = try #require(image.cgImage)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let context = try #require(CGContext(
+                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                // The nearest pixel, never a mix of a thin stroke and its ground.
+                context.interpolationQuality = .none
+                context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            }
+        }
+
+        private func color(_ x: Int, _ y: Int) -> (r: Double, g: Double, b: Double) {
+            let index = (y * width + x) * 4
+            return (Double(bytes[index]) / 255, Double(bytes[index + 1]) / 255, Double(bytes[index + 2]) / 255)
+        }
+
+        func brightest(in rect: CGRect) -> Double {
+            var best = 0.0
+            for y in Int(rect.minY)..<Int(rect.maxY) {
+                for x in Int(rect.minX)..<Int(rect.maxX) {
+                    let pixel = color(x, y)
+                    best = max(best, min(pixel.r, pixel.g, pixel.b))
+                }
+            }
+            return best
+        }
+
+        func bounds(where matches: ((r: Double, g: Double, b: Double)) -> Bool) -> CGRect {
+            var box = CGRect.null
+            for y in 0..<height {
+                for x in 0..<width where matches(color(x, y)) {
+                    box = box.union(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+            return box
+        }
+    }
+}

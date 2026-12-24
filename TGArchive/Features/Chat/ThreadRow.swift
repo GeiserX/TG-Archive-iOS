@@ -55,6 +55,14 @@ extension MessageWindow {
         rows(noDownload: noDownload).first { $0.contains(messageID) }?.id
     }
 
+    /// The tile to scroll to for a message without words in an album: a tall album can fill the screen, and its
+    /// middle says nothing about the tile. Nil for any other message, whose row is the target.
+    func tileID(of messageID: Int, noDownload: Bool = false) -> AlbumTileID? {
+        guard let row = rows(noDownload: noDownload).first(where: { $0.contains(messageID) }), row.isAlbum,
+              row.messages.contains(where: { $0.id == messageID && $0.text?.nonBlank == nil }) else { return nil }
+        return AlbumTileID(messageID: messageID)
+    }
+
     /// A grid holds photos and videos the login can fetch, one caption, one set of reactions and one reply, all
     /// deleted or none.
     private static func fitsGrid(_ members: [Message], noDownload: Bool) -> Bool {
@@ -66,6 +74,11 @@ extension MessageWindow {
             && members.allSatisfy { $0.replyToMsgID == members[0].replyToMsgID }
             && members.allSatisfy { $0.rawData?.forwardFromName == members[0].rawData?.forwardFromName }
     }
+}
+
+/// A tile of an album as a scroll target, apart from the rows' own ids, which are message ids too.
+struct AlbumTileID: Hashable {
+    let messageID: Int
 }
 
 extension Message {
@@ -87,6 +100,10 @@ struct AlbumGrid: Equatable, Sendable {
     /// Telegram's own limit for an album.
     static let maxTiles = 10
     static let spacing: CGFloat = 2
+    /// The narrowest tile a finger hits, on the narrowest grid: a 320 pt screen without the thread's margins, the
+    /// avatar and the room at the other side. Checked at that width always, so a grid keeps its rows on any screen.
+    static let narrowestTile: CGFloat = 44
+    static let narrowestGrid: CGFloat = 220
 
     let size: CGSize
     let tiles: [CGRect]
@@ -95,7 +112,7 @@ struct AlbumGrid: Equatable, Sendable {
         let ratios = ratios.map { min(max($0, 0.6), 2) }
         let target = width * 1.1
         var best: (score: CGFloat, heights: [CGFloat], cuts: [Int])?
-        for cuts in Self.cuts(ratios.count) {
+        for cuts in Self.cuts(ratios.count) where Self.keepsTilesWide(ratios, cuts: cuts) {
             var start = 0
             var heights: [CGFloat] = []
             for count in cuts {
@@ -125,6 +142,17 @@ struct AlbumGrid: Equatable, Sendable {
         }
         self.tiles = tiles
         size = CGSize(width: width, height: max(0, y - Self.spacing))
+    }
+
+    /// Rows of one and two always pass, so some cut does.
+    private static func keepsTilesWide(_ ratios: [CGFloat], cuts: [Int]) -> Bool {
+        var start = 0
+        return cuts.allSatisfy { count in
+            let row = ratios[start..<start + count]
+            start += count
+            let height = (narrowestGrid - spacing * CGFloat(count - 1)) / row.reduce(0, +)
+            return row.allSatisfy { $0 * height >= narrowestTile }
+        }
     }
 
     /// Every way to write `count` as rows of one to three.

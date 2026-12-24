@@ -82,7 +82,10 @@ struct MessageBubble: View {
 
     private var footerPlace: FooterPlace {
         switch content {
-        case .photo, .video, .unsupported: .picture
+        // The tile of a file that is not there holds words, which the time would cover.
+        case let .photo(media), let .video(media):
+            MediaUnavailable.reason(for: media, noDownload: context.noDownload) == nil ? .picture : .line
+        case .unsupported: .line
         case .voice, .audio, .document, .contact, .poll, .location: .cell
         case .none, .videoNote, .sticker: .line
         }
@@ -162,10 +165,8 @@ struct MessageBubble: View {
                     cell(footer: nil)
                 }
             }
-            // A deleted message keeps its picture, dimmed; its words stay readable.
-            .opacity(message.isDeleted ? 0.62 : 1)
             .overlay(alignment: .bottomTrailing) {
-                if text == nil {
+                if text == nil, footerPlace == .picture {
                     PictureCapsule { footer.onPicture() }
                         .padding(6)
                         .allowsHitTesting(false)

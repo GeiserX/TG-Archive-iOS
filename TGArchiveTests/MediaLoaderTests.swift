@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 import UIKit
@@ -54,9 +55,10 @@ struct MediaLoaderTests {
     }
 
     /// Loads the photo `1_photo` for an 800 pixel cell and returns the long sides shown, in order.
-    private func shownSides(original: Int? = 1200) async throws -> [Int] {
+    private func shownSides(original: Int? = 1200, bytes: Int? = nil) async throws -> [Int] {
         let shown = Shown()
-        try await loader().photo(ref: "r", key: "1_photo", maxPixelSize: 800, originalPixelSize: original) {
+        try await loader().photo(ref: "r", key: "1_photo", maxPixelSize: 800, originalPixelSize: original,
+                                 originalBytes: bytes) {
             shown.sides.append($0.longSide)
         }
         return await shown.sides
@@ -98,6 +100,62 @@ struct MediaLoaderTests {
         server.respond { _ in .init(status: 403) }
         await #expect(throws: MediaFailure.downloadsOff) { try await shownSides() }
         #expect(server.requests.count == 1)
+    }
+
+    @Test("Without a thumbnail, a refused original shows the refusal, not a missing file")
+    func originalRefused() async {
+        server.respond { .init(status: $0.path.contains("/thumb") ? 404 : 403) }
+        await #expect(throws: MediaFailure.downloadsOff) { try await shownSides() }
+    }
+
+    @Test("A photo too large for a cell stays on its thumbnail")
+    func largeOriginal() async throws {
+        server.respond { .init(status: 200, body: $0.path.contains("/thumb") ? Self.thumbnail : Self.original) }
+        #expect(try await shownSides(bytes: MediaLoader.largestOriginal + 1) == [320])
+        #expect(server.requests.count == 1)
+        #expect(try await shownSides(bytes: MediaLoader.largestOriginal) == [320, 800])
+    }
+
+    @Test("A panorama decodes to the bound, not to its whole width")
+    func panorama() async throws {
+        let media = try #require(try ThreadFixture.decode(
+            #"{"id": 1, "date": "2026-02-01T10:00:00Z", "media": {"id": "1_photo", "type": "photo", "width": 4000, "height": 400}}"#).media)
+        let box = MediaFrame.size(ratio: MediaFrame.aspectRatio(media), available: .infinity, maxWidth: 300, maxHeight: 420)
+        let pixels = MediaFrame.pixelSize(media, filling: box, scale: 3)
+        let file = pngData(width: 4000, height: 400)
+        server.respond { .init(status: 200, body: $0.path.contains("/thumb") ? Self.thumbnail : file) }
+        let shown = Shown()
+        try await loader().photo(ref: "r", key: "1_photo", maxPixelSize: pixels,
+                                 originalPixelSize: MediaFrame.longSide(media)) { shown.sides.append($0.longSide) }
+        #expect(await shown.sides == [320, 2400])
+    }
+
+    @Test("Originals load a few at a time, and a photo that went away gives up its place")
+    func originalsAreBounded() async throws {
+        server.respond { $0.path.contains("/thumb") ? .init(status: 404)
+            : .init(status: 200, body: Self.original, delay: 0.8) }
+        let loader = loader()
+        let keys = (1...6).map { "\($0)_photo" }
+        let loads = keys.map { key in
+            Task { try await loader.photo(ref: "r", key: key, maxPixelSize: 800, originalPixelSize: 1200) { _ in } }
+        }
+        func originals() -> [String] { server.requests.map(\.path).filter { !$0.contains("/thumb") } }
+        for _ in 0..<200 where originals().count < 3 || server.requests.count < 9 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(originals().count == MediaLoader.originalsAtOnce)
+
+        // Two of the three that wait go away; the last one still gets its turn.
+        let waiting = zip(keys, loads).filter { key, _ in !originals().contains("/media/r/\(key)") }.map(\.1)
+        try #require(waiting.count == 3)
+        waiting[0].cancel()
+        waiting[1].cancel()
+        for load in loads { _ = await load.result }
+        #expect(originals().count == 4)
+        // Every place is free again.
+        try await loader.photo(ref: "r", key: "7_photo", maxPixelSize: 800, originalPixelSize: 1200) { _ in }
+        #expect(originals().count == 5)
     }
 
     @Test("Every load asks the server again, so its access checks run each time")
@@ -212,9 +270,56 @@ struct MediaLoaderTests {
     }
 }
 
+/// Serialized: the app keeps one loader for the signed-in session, and a sign-out in one test ends the other's loads.
 @MainActor
-@Suite("Media wipe")
+@Suite("Media wipe", .serialized)
 struct MediaWipeTests {
+    @Test("A photo whose tile grows loads again at the new size")
+    func photoGrows() async throws {
+        let server = MockServer { request in
+            if request.path == "/api/auth/check" {
+                return .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#)
+            }
+            let thumbnail = request.path.contains("/thumb")
+            return .init(status: 200, body: pngData(width: thumbnail ? 320 : 1200, height: thumbnail ? 160 : 600))
+        }
+        let vault = MemoryVault(StoredSession(server: server.address, cookie: "c", cookieExpires: nil,
+                                              username: "family", role: .viewer, noDownload: false))
+        let suite = "tgarchive.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "installMarker")
+        let store = SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(),
+                                 cache: MockServer.cache())
+        await store.restore()
+        let media = try #require(try ThreadFixture.decode(
+            #"{"id": 1, "date": "2026-02-01T10:00:00Z", "media": {"id": "1_photo", "type": "photo", "width": 1200, "height": 600}}"#).media)
+        func photo(_ pixels: Int) -> some View {
+            PhotoImage(ref: "r", media: media, maxPixelSize: pixels).environment(store)
+        }
+        func requested(_ path: String) async throws -> Bool {
+            for _ in 0..<500 {
+                if server.requests.contains(where: { $0.path == path }) { return true }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            return false
+        }
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: photo(100))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        // The thumbnail is enough for a small tile.
+        #expect(try await requested("/media/thumb/400/r/1_photo"))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!server.requests.contains { $0.path == "/media/r/1_photo" })
+
+        host.rootView = photo(800)
+        #expect(try await requested("/media/r/1_photo"), "the larger tile kept the small picture")
+    }
+
     @Test("One loader per session; sign-out drops it and deletes the downloaded files")
     func wipe() async throws {
         let server = MockServer { request in

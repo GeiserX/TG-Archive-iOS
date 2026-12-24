@@ -151,8 +151,8 @@ struct ChatView: View {
         // Before the first page is placed there is nothing to keep. Keep a search hit until the user scrolls
         // away from it, then keep the middle visible message.
         guard settled else { return nil }
-        if let anchor = model.anchor.flatMap(rowID),
-           !userScrolled || visibleIDs.isEmpty || visibleIDs.contains(anchor) {
+        if let anchor = model.anchor, let row = rowID(of: anchor),
+           !userScrolled || visibleIDs.isEmpty || visibleIDs.contains(row) {
             return anchor
         }
         return visibleIDs.isEmpty ? nil : visibleIDs[visibleIDs.count / 2]
@@ -176,10 +176,15 @@ struct ChatView: View {
 
     /// Centres a message. The lazy stack scrolls by its estimate of the rows it has not drawn and corrects the
     /// estimate as it draws them, so one scroll can leave the message at an edge or past it. Every pass scrolls
-    /// with the rows the one before drew. All passes run: a message already on screen can still sit low.
+    /// with the rows the one before drew. All passes run: a message already on screen can still sit low. A tile
+    /// inside an album exists only once its row is drawn, so the first pass goes to the row.
     private func place(_ id: Int) async {
-        for _ in 0..<8 {
-            scroller?.scrollTo(rowID(of: id) ?? id, anchor: .center)
+        for pass in 0..<8 {
+            if pass > 0, let tile = model.window.tileID(of: id, noDownload: context.noDownload) {
+                scroller?.scrollTo(tile, anchor: .center)
+            } else {
+                scroller?.scrollTo(rowID(of: id) ?? id, anchor: .center)
+            }
             try? await Task.sleep(for: .milliseconds(150))
             if Task.isCancelled { return }
         }

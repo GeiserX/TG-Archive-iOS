@@ -44,9 +44,11 @@ struct MediaTile: View {
             openMedia?(MediaTarget(ref: context.ref, messageID: message.id, media: media))
         } label: {
             Color.clear
-                .overlay { picture }
+                // A deleted message keeps its picture, dimmed; the words on it stay readable.
+                .overlay { picture.opacity(message.isDeleted ? 0.62 : 1) }
                 .overlay { if isVideo { playGlyph } }
-                .overlay(alignment: .bottomLeading) { badge }
+                // At the top: the time and its marks take the bottom edge, all of it at the largest text sizes.
+                .overlay(alignment: .topLeading) { badge }
                 .clipped()
                 .contentShape(Rectangle())
         }

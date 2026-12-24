@@ -79,6 +79,15 @@ struct ThreadRowTests {
         }
     }
 
+    @Test("No tile gets too narrow for a finger on the narrowest phone")
+    func tapTargets() {
+        for ratios: [CGFloat] in [[0.6, 2, 2, 1], [1, 0.6, 2, 2], [0.6, 0.6, 0.6, 2, 2], Array(repeating: 0.6, count: 10)] {
+            let grid = AlbumGrid(ratios: ratios, width: AlbumGrid.narrowestGrid)
+            #expect(grid.tiles.count == ratios.count)
+            #expect((grid.tiles.map(\.width).min() ?? 0) >= 44, "\(ratios)")
+        }
+    }
+
     @Test("A picture's box keeps its shape inside the bubble, and a tall one never gets too narrow for its time")
     func box() {
         let wide = MediaFrame.size(ratio: 1.5, available: 340, maxWidth: 300, maxHeight: 420)
@@ -101,6 +110,20 @@ struct ThreadRowTests {
         let panorama = try #require(try ThreadFixture.decode(
             #"{"id": 2, "date": "2026-02-01T10:00:00Z", "media": {"id": "2_photo", "type": "photo", "width": 9600, "height": 480}}"#).media)
         #expect(MediaFrame.pixelSize(panorama, filling: CGSize(width: 300, height: 140), scale: 3) == 2400)
+        let absurd = try #require(try Self.sized(#""width": 100000000000000000, "height": 1"#))
+        #expect(MediaFrame.pixelSize(absurd, filling: CGSize(width: 300, height: 140), scale: 3) == 2400)
+    }
+
+    @Test("A photo's long side is known only from both of its sides")
+    func longSide() throws {
+        #expect(MediaFrame.longSide(try #require(try Self.sized(#""width": 600, "height": 900"#))) == 900)
+        #expect(MediaFrame.longSide(try #require(try Self.sized(#""width": 300"#))) == nil)
+        #expect(MediaFrame.longSide(try #require(try Self.sized(#""width": 0, "height": 0"#))) == nil)
+    }
+
+    private static func sized(_ sides: String) throws -> MessageMedia? {
+        try ThreadFixture.decode(
+            #"{"id": 3, "date": "2026-02-01T10:00:00Z", "media": {"id": "3_photo", "type": "photo", \#(sides)}}"#).media
     }
 
     @Test("The time goes under a last line that ends on the left")
