@@ -182,7 +182,7 @@ actor MediaLoader {
         if ended { throw .failed(.transport(.cancelled)) }
         do {
             return try await files.download(ref: ref, key: media.key, version: media.version, fileName: media.fileName,
-                                            client: client)
+                                            fallback: DocumentName.title(of: media), client: client)
         } catch {
             throw await failure(from: error)
         }

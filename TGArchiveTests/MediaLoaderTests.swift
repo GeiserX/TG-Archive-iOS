@@ -445,6 +445,48 @@ struct MediaLoaderTests {
         #expect(!FileManager.default.fileExists(atPath: root.path(percentEncoded: false)))
     }
 
+    @Test("A file name of dots, spaces or slashes lands in its own folder and deletes no other file",
+          arguments: ["..", ".", " ..", ". .", " . . ", "   ", "/", "//", "../", "a/ ..", "1543569123_ ..", "1543569123_..",
+                      "\u{00A0}..", "\\.."])
+    func namesOfDots(name: String) async throws {
+        let root = Self.scratch()
+        let store = FileStore(root: root)
+        defer { store.wipe() }
+        let client = APIClient(server: server.address, cookie: "files", configuration: MockServer.configuration(),
+                               cache: MockServer.cache())
+        server.respond { .init(status: 200, body: Data($0.path.utf8)) }
+        let other = try await store.download(ref: "ref", key: "1_document", fileName: "plan.png", client: client)
+        let file = try await store.download(ref: "ref", key: "2_document", fileName: name, client: client)
+        #expect(FileManager.default.fileExists(atPath: other.path(percentEncoded: false)), "the other file is gone")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "/media/ref/2_document")
+        #expect(file.standardizedFileURL.deletingLastPathComponent().lastPathComponent == "2_document")
+    }
+
+    /// The letter `count` times.
+    private static func many(_ letter: String, _ count: Int) -> String { String(repeating: letter, count: count) }
+
+    private static let names: [(archived: String, shown: String)] = [
+        ("1543569123_plan.png", "plan.png"), ("reports/2026/plan: b.pdf", "plan_ b.pdf"), ("  ", "File"), (" ..", "File"),
+        ("\(many("é", 300)).pdf", "\(many("é", 118)).pdf"), (many("a", 300), many("a", 240)),
+        ("a.\(many("b", 300))", "a.\(many("b", 238))"),
+        // One letter with more marks than a name holds: nothing is left of it.
+        ("a\(many("\u{301}", 300)).pdf", "File"),
+    ]
+
+    @Test("A file is saved under the name its cell shows", arguments: names)
+    func oneName(archived: String, shown: String) async throws {
+        let root = Self.scratch()
+        let client = APIClient(server: server.address, cookie: "files", configuration: MockServer.configuration(),
+                               cache: MockServer.cache())
+        let loader = MediaLoader(client: client, files: FileStore(root: root)) { _ in }
+        defer { loader.files.wipe() }
+        server.respond { _ in .init(status: 200, body: Data("%PDF".utf8)) }
+        let json = try JSONSerialization.data(withJSONObject: ["id": "1_document", "type": "document", "file_name": archived])
+        let media = try ArchiveDecoder.decode(MessageMedia.self, from: json)
+        #expect(DocumentName.title(of: media) == shown)
+        #expect(try await loader.file(ref: "ref", media: media).lastPathComponent == shown)
+    }
+
     @Test("File names from the server cannot leave the folder")
     func safeNames() {
         #expect(FileStore.safeName("../../etc/passwd") == "passwd")

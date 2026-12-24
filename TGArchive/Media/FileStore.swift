@@ -10,8 +10,8 @@ struct FileStore: Sendable {
 
     /// Where a file lands. Every part is reduced to a plain file name, so nothing a server sends can point
     /// outside `root`.
-    func destination(ref: String, key: String, fileName: String?) -> URL {
-        let name = Self.safeName(DocumentName.display(fileName)) ?? Self.safeName(key) ?? "file"
+    func destination(ref: String, key: String, fileName: String?, fallback: String? = nil) -> URL {
+        let name = DocumentName.display(fileName) ?? Self.safeName(fallback) ?? Self.safeName(key) ?? "file"
         return root
             .appending(path: Self.safeName(ref) ?? "chat", directoryHint: .isDirectory)
             .appending(path: Self.safeName(key) ?? "media", directoryHint: .isDirectory)
@@ -21,7 +21,7 @@ struct FileStore: Sendable {
     /// Downloads `/media/{ref}/{key}` with the session cookie. The request goes through the session's HTTP
     /// cache, which revalidates any stored copy, so the server checks access on every open.
     func download(ref: String, key: String, version: String? = nil, fileName: String?,
-                  client: APIClient) async throws(MediaFailure) -> URL {
+                  fallback: String? = nil, client: APIClient) async throws(MediaFailure) -> URL {
         let request = client.request(for: .media(ref: ref, key: key, version: version))
         let temporary: URL
         let response: URLResponse
@@ -36,7 +36,7 @@ struct FileStore: Sendable {
             let body = (try? Data(contentsOf: temporary)) ?? Data()
             throw MediaFailure(APIError.from(status: http.statusCode, body: body))
         }
-        let target = destination(ref: ref, key: key, fileName: fileName)
+        let target = destination(ref: ref, key: key, fileName: fileName, fallback: fallback)
         do {
             let manager = FileManager.default
             try manager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -55,14 +55,28 @@ struct FileStore: Sendable {
         try? FileManager.default.removeItem(at: root)
     }
 
-    /// The last path component with separators and leading dots removed, or nil when nothing is left.
+    /// The last path component without separators, or nil when nothing is left. Dots and spaces at the start go
+    /// together: a name like ` ..` would otherwise end up as the folder above, which a download replaces. A long name
+    /// is cut to what the disk takes, and keeps its extension.
     static func safeName(_ text: String?) -> String? {
         guard let text else { return nil }
-        let last = text.split(separator: "/").last.map(String.init) ?? text
-        var cleaned = last.replacingOccurrences(of: ":", with: "_")
+        let last = text.split(separator: "/").last.map(String.init) ?? ""
+        let cleaned = last.replacingOccurrences(of: ":", with: "_")
             .filter { !$0.isNewline && $0 != "\0" && $0 != "\\" }
-        while cleaned.hasPrefix(".") { cleaned.removeFirst() }
-        cleaned = cleaned.trimmingCharacters(in: .whitespaces)
-        return cleaned.isEmpty ? nil : String(cleaned.prefix(200))
+            .drop { $0 == "." || $0.isWhitespace }
+            .trimmingCharacters(in: .whitespaces)
+        return cleaned.isEmpty ? nil : shortened(cleaned)
+    }
+
+    /// A name on disk holds 255 bytes; an accented letter or an emoji takes several.
+    private static let longestName = 240
+
+    private static func shortened(_ name: String) -> String? {
+        guard name.utf8.count > longestName else { return name }
+        let dot = name.lastIndex(of: ".")
+        let ending = dot.map { name[$0...] }.flatMap { $0.utf8.count <= 32 ? $0 : nil } ?? ""
+        var stem = name.dropLast(ending.count)
+        while stem.utf8.count + ending.utf8.count > longestName { stem.removeLast() }
+        return stem.isEmpty ? nil : String(stem) + ending
     }
 }

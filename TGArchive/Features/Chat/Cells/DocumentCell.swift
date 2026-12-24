@@ -42,7 +42,7 @@ struct DocumentCell: View {
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: DocumentName.display(media.fileName) ?? String(localized: "preview.kind.document"))
+                    Text(verbatim: DocumentName.title(of: media))
                         .font(.subheadline.weight(.medium))
                         .lineLimit(2)
                         .truncationMode(.middle)
@@ -111,11 +111,21 @@ struct DocumentCell: View {
     }
 }
 
-/// How a file's name reads in a cell.
+/// A file's one name: a cell shows it, and the file is saved and shared under it.
 enum DocumentName {
-    /// The name without the numeric prefix the archive adds to keep names unique (`1543569123_plan.png`).
+    /// The archived name, else what kind of file it is.
+    static func title(of media: MessageMedia) -> String {
+        display(media.fileName) ?? MediaKindLabel(kind: media.type.rawValue)?.title
+            ?? String(localized: "preview.kind.document")
+    }
+
+    /// The name without the numeric prefix the archive adds to keep names unique (`1543569123_plan.png`), as a file
+    /// can carry it.
     static func display(_ fileName: String?) -> String? {
-        guard let name = fileName?.nonBlank else { return nil }
+        FileStore.safeName(fileName?.nonBlank.map(withoutPrefix))
+    }
+
+    private static func withoutPrefix(_ name: String) -> String {
         if let underscore = name.firstIndex(of: "_"), underscore > name.startIndex,
            name[..<underscore].allSatisfy(\.isNumber), name.index(after: underscore) < name.endIndex {
             return String(name[name.index(after: underscore)...])
