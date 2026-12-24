@@ -40,6 +40,11 @@ struct ThreadRowTests {
         #expect(Self.window(captions).rows().count == 2)
         let deleted = try [Self.photo(1), Self.photo(2, extra: #", "is_deleted": 1"#)]
         #expect(Self.window(deleted).rows().count == 2)
+        // One mark would speak for the whole grid.
+        for mark in [#", "edit_date": "2026-02-01T10:02:00Z""#, #", "is_pinned": 1"#] {
+            #expect(Self.window(try [Self.photo(1), Self.photo(2, extra: mark)]).rows().count == 2, "\(mark)")
+            #expect(Self.window(try [Self.photo(1, extra: mark), Self.photo(2, extra: mark)]).rows().count == 1, "\(mark)")
+        }
         let others = try [Self.photo(1, group: "77"), Self.photo(2, group: "78"), Self.photo(3, group: nil),
                           Self.photo(4, group: nil)]
         #expect(Self.window(others).rows().count == 4)
@@ -79,12 +84,37 @@ struct ThreadRowTests {
         }
     }
 
-    @Test("No tile gets too narrow for a finger on the narrowest phone")
+    @Test("A search hit in an album leads to its caption when it has one, else to its tile")
+    func albumParts() throws {
+        let window = Self.window(try [Self.photo(1, text: "caption"), Self.photo(2), Self.photo(3, group: nil)])
+        #expect(window.albumPart(of: 1) == .caption(1))
+        #expect(window.albumPart(of: 2) == .tile(2))
+        #expect(window.albumPart(of: 3) == nil)
+    }
+
+    @Test("An album has the same rows at every width, so the tiles measured at the widest cover the ones shown")
+    func oneGrid() {
+        for ratios: [CGFloat] in [[1.5, 1.5, 2, 2], [0.75, 1.78, 0.75, 1.78, 1], [1, 1, 1, 1, 1, 1, 1], [2, 0.6, 1.3]] {
+            let widest = AlbumGrid(ratios: ratios, width: 380)
+            for width in stride(from: AlbumGrid.narrowestGrid, through: 380, by: 5) {
+                let grid = AlbumGrid(ratios: ratios, width: width)
+                #expect(grid.tiles.map { $0.minX == 0 } == widest.tiles.map { $0.minX == 0 }, "\(ratios) at \(width)")
+                for (tile, measured) in zip(grid.tiles, widest.tiles) {
+                    #expect(tile.width <= measured.width + 0.01 && tile.height <= measured.height + 0.01,
+                            "\(ratios) at \(width)")
+                }
+            }
+        }
+    }
+
+    @Test("No tile gets too small for a finger on the narrowest phone")
     func tapTargets() {
-        for ratios: [CGFloat] in [[0.6, 2, 2, 1], [1, 0.6, 2, 2], [0.6, 0.6, 0.6, 2, 2], Array(repeating: 0.6, count: 10)] {
+        for ratios: [CGFloat] in [[0.6, 2, 2, 1], [1, 0.6, 2, 2], [0.6, 0.6, 0.6, 2, 2], Array(repeating: 0.6, count: 10),
+                                  Array(repeating: 2, count: 5), Array(repeating: 2, count: 10)] {
             let grid = AlbumGrid(ratios: ratios, width: AlbumGrid.narrowestGrid)
             #expect(grid.tiles.count == ratios.count)
             #expect((grid.tiles.map(\.width).min() ?? 0) >= 44, "\(ratios)")
+            #expect((grid.tiles.map(\.height).min() ?? 0) >= 44, "\(ratios)")
         }
     }
 

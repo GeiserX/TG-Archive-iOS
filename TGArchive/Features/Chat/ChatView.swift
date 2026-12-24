@@ -176,12 +176,13 @@ struct ChatView: View {
 
     /// Centres a message. The lazy stack scrolls by its estimate of the rows it has not drawn and corrects the
     /// estimate as it draws them, so one scroll can leave the message at an edge or past it. Every pass scrolls
-    /// with the rows the one before drew. All passes run: a message already on screen can still sit low. A tile
-    /// inside an album exists only once its row is drawn, so the first pass goes to the row.
+    /// with the rows the one before drew. All passes run: a message already on screen can still sit low. A part of
+    /// an album exists only once its row is drawn, so the first pass goes to the row. A caption goes below the
+    /// middle, so its photos show above it.
     private func place(_ id: Int) async {
         for pass in 0..<8 {
-            if pass > 0, let tile = model.window.tileID(of: id, noDownload: context.noDownload) {
-                scroller?.scrollTo(tile, anchor: .center)
+            if pass > 0, let part = model.window.albumPart(of: id, noDownload: context.noDownload) {
+                scroller?.scrollTo(part, anchor: part == .caption(id) ? UnitPoint(x: 0.5, y: 0.75) : .center)
             } else {
                 scroller?.scrollTo(rowID(of: id) ?? id, anchor: .center)
             }

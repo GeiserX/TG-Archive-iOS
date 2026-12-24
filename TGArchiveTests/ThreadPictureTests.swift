@@ -1,4 +1,5 @@
 import SwiftUI
+import Synchronization
 import Testing
 import UIKit
 @testable import TGArchive
@@ -27,34 +28,9 @@ struct ThreadPictureTests {
 
     @Test("A search hit low in a tall album opens with its photo in full view")
     func hitInATallAlbum() async throws {
-        let hit = 29
-        let server = MockServer { request in
-            switch request.path {
-            case "/api/auth/check":
-                return .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#)
-            case "/api/chats/r/messages":
-                let before = request.query["before_id"].flatMap { Int($0) } ?? 51
-                let after = request.query["after_id"].flatMap { Int($0) } ?? 0
-                let page = (1...50).filter { $0 < before && $0 > after }.reversed().map(Self.message)
-                return .json("[" + page.joined(separator: ",") + "]")
-            case let path where path.hasSuffix("_photo"):
-                return .init(status: 200, body: Self.photo(path.hasSuffix("/\(hit)_photo") ? .magenta : .green))
-            default:
-                return .json(#"{"detail": "Not found"}"#, status: 404)
-            }
-        }
-        let store = FakeArchive.store(vault: MemoryVault(StoredSession(
-            server: server.address, cookie: "c", cookieExpires: nil, username: "family", role: .viewer, noDownload: false)))
-        await store.restore()
-        guard case let .ready(session) = store.phase else {
-            Issue.record("expected a ready session, got \(store.phase)")
-            return
-        }
         let size = CGSize(width: 375, height: 560)
-        let window = try window(UIHostingController(rootView: ChatView(session: session, ref: "r", title: "Album", anchor: hit)
-            .environment(store)), size: size)
+        let (window, _) = try await openAlbum(at: 29, size: size)
         defer { window.isHidden = true }
-
         // Portrait photos: a whole tile is taller than wide.
         var box = CGRect.null
         for _ in 0..<40 {
@@ -66,12 +42,93 @@ struct ThreadPictureTests {
         #expect(box.minY > 0 && box.maxY < size.height, "the photo is cut at \(box)")
     }
 
-    /// Messages 21 to 30 are one album of ten portrait photos.
-    private nonisolated static func message(_ id: Int) -> String {
+    @Test("A search hit on the caption of a tall album opens with the words in view, under its photos")
+    func hitOnACaption() async throws {
+        let size = CGSize(width: 375, height: 560)
+        let (window, _) = try await openAlbum(at: 21, caption: "🟥🟥🟥", size: size)
+        defer { window.isHidden = true }
+        var words = CGRect.null
+        // All the passes of the first placement, and some more: the words must stay.
+        for _ in 0..<15 {
+            try await Task.sleep(for: .milliseconds(200))
+            words = try Pixels(window).bounds { $0.r > 0.6 && $0.g < 0.35 && $0.b < 0.35 }
+        }
+        #expect(words.width > 40 && words.height > 10, "the caption shows only \(words)")
+        #expect(words.minY > size.height / 2 && words.maxY < size.height - 60, "the caption is at \(words)")
+        let photos = try Pixels(window).bounds { $0.g > 0.8 && $0.r < 0.2 && $0.b < 0.2 }
+        #expect(photos.height > 200, "the photos show only \(photos)")
+    }
+
+    @Test("A photo an edit replaced shows the new picture, though its key stays")
+    func replacedPhoto() async throws {
+        let isReplaced = Mutex(false)
+        let server = MockServer { request in
+            request.path == "/api/auth/check"
+                ? .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#)
+                : .init(status: 200, body: Self.photo(isReplaced.withLock { $0 } ? .magenta : .green))
+        }
+        let (store, _) = try await session(server)
+        func tile(_ url: String) throws -> some View {
+            let message = try ThreadFixture.decode(#"{"id": 1, "date": "2026-02-01T10:00:00Z", "media": {"id": "1_photo", "#
+                + #""type": "photo", "url": "\#(url)", "width": 600, "height": 1000}}"#)
+            return MediaTile(message: message, media: try #require(message.media),
+                             context: ThreadContext(ref: "r", noDownload: false), box: CGSize(width: 120, height: 200))
+                .frame(width: 120, height: 200).ignoresSafeArea().environment(store)
+        }
+        let host = UIHostingController(rootView: try tile("/media/r/1_photo"))
+        let window = try window(host, size: CGSize(width: 120, height: 200))
+        defer { window.isHidden = true }
+        func shows(_ matches: ((r: Double, g: Double, b: Double)) -> Bool) async throws -> Bool {
+            for _ in 0..<50 {
+                try await Task.sleep(for: .milliseconds(100))
+                if try Pixels(window).bounds(where: matches).height > 150 { return true }
+            }
+            return false
+        }
+        #expect(try await shows { $0.g > 0.8 && $0.r < 0.2 })
+        isReplaced.withLock { $0 = true }
+        host.rootView = try tile("/media/r/1_photo?v=2")
+        #expect(try await shows { $0.r > 0.8 && $0.g < 0.2 }, "the old picture stayed")
+    }
+
+    /// Opens a thread at a message of its album of ten portrait photos, messages 21 to 30. The photo of the hit is
+    /// magenta and the others are green.
+    private func openAlbum(at hit: Int, caption: String? = nil, size: CGSize) async throws -> (UIWindow, SessionStore) {
+        let server = MockServer { request in
+            switch request.path {
+            case "/api/auth/check":
+                return .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#)
+            case "/api/chats/r/messages":
+                let before = request.query["before_id"].flatMap { Int($0) } ?? 51
+                let after = request.query["after_id"].flatMap { Int($0) } ?? 0
+                let page = (1...50).filter { $0 < before && $0 > after }.reversed()
+                    .map { Self.message($0, caption: $0 == hit ? caption : nil) }
+                return .json("[" + page.joined(separator: ",") + "]")
+            case let path where path.hasSuffix("_photo"):
+                return .init(status: 200, body: Self.photo(path.hasSuffix("/\(hit)_photo") ? .magenta : .green))
+            default:
+                return .json(#"{"detail": "Not found"}"#, status: 404)
+            }
+        }
+        let (store, session) = try await session(server)
+        let view = ChatView(session: session, ref: "r", title: "Album", anchor: hit).environment(store)
+        return (try window(UIHostingController(rootView: view), size: size), store)
+    }
+
+    private func session(_ server: MockServer) async throws -> (SessionStore, Session) {
+        let store = FakeArchive.store(vault: MemoryVault(StoredSession(
+            server: server.address, cookie: "c", cookieExpires: nil, username: "family", role: .viewer, noDownload: false)))
+        await store.restore()
+        guard case let .ready(session) = store.phase else { throw MediaFailure.sessionEnded }
+        return (store, session)
+    }
+
+    private nonisolated static func message(_ id: Int, caption: String?) -> String {
+        let text = (21...30).contains(id) ? caption : "Message \(id)"
         let media = (21...30).contains(id)
             ? #", "raw_data": {"grouped_id": "77"}, "media": {"id": "\#(id)_photo", "type": "photo", "url": "/media/r/\#(id)_photo", "downloaded": true, "width": 600, "height": 1000}"#
-            : #", "text": "Message \#(id)""#
-        return #"{"id": \#(id), "date": "2026-02-01T10:\#(String(format: "%02d", id)):00Z", "sender_id": 1\#(media)}"#
+            : ""
+        return #"{"id": \#(id), "date": "2026-02-01T10:\#(String(format: "%02d", id)):00Z", "sender_id": 1\#(media)\#(text.map { #", "text": "\#($0)""# } ?? "")}"#
     }
 
     private nonisolated static func photo(_ color: UIColor) -> Data {

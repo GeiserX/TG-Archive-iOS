@@ -138,6 +138,7 @@ struct MessageBubble: View {
             media
             if let text {
                 BubbleText(text: EntityText.attributed(text, entities: row.captioned.rawData?.entities), footer: footer)
+                    .id(AlbumPartID.caption(row.captioned.id))
             } else if footerPlace == .line {
                 footer.trailsInBubble()
             }

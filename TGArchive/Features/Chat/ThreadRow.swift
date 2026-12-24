@@ -55,19 +55,21 @@ extension MessageWindow {
         rows(noDownload: noDownload).first { $0.contains(messageID) }?.id
     }
 
-    /// The tile to scroll to for a message without words in an album: a tall album can fill the screen, and its
-    /// middle says nothing about the tile. Nil for any other message, whose row is the target.
-    func tileID(of messageID: Int, noDownload: Bool = false) -> AlbumTileID? {
+    /// What to scroll to for a message in an album: its caption when it has one, which a search can have matched,
+    /// else its tile. A tall album can fill the screen, and its middle shows neither. Nil for any other message,
+    /// whose row is the target.
+    func albumPart(of messageID: Int, noDownload: Bool = false) -> AlbumPartID? {
         guard let row = rows(noDownload: noDownload).first(where: { $0.contains(messageID) }), row.isAlbum,
-              row.messages.contains(where: { $0.id == messageID && $0.text?.nonBlank == nil }) else { return nil }
-        return AlbumTileID(messageID: messageID)
+              let message = row.messages.first(where: { $0.id == messageID }) else { return nil }
+        return message.text?.nonBlank == nil ? .tile(messageID) : .caption(messageID)
     }
 
-    /// A grid holds photos and videos the login can fetch, one caption, one set of reactions and one reply, all
-    /// deleted or none.
+    /// A grid holds photos and videos the login can fetch, one caption, one set of reactions and one reply. Its
+    /// marks speak for all of it, so its members are all deleted, edited or pinned, or none is.
     private static func fitsGrid(_ members: [Message], noDownload: Bool) -> Bool {
         guard members.count > 1, members.count <= AlbumGrid.maxTiles else { return false }
         return members.allSatisfy { $0.albumMedia != nil && $0.isDeleted == members[0].isDeleted }
+            && members.allSatisfy { $0.isEdited == members[0].isEdited && $0.isPinned == members[0].isPinned }
             && members.allSatisfy { MediaUnavailable.reason(for: $0.media!, noDownload: noDownload) == nil }
             && members.count { $0.text?.nonBlank != nil } <= 1
             && members.count(where: \.hasReactions) <= 1
@@ -76,9 +78,10 @@ extension MessageWindow {
     }
 }
 
-/// A tile of an album as a scroll target, apart from the rows' own ids, which are message ids too.
-struct AlbumTileID: Hashable {
-    let messageID: Int
+/// A part of an album as a scroll target, apart from the rows' own ids, which are message ids too.
+enum AlbumPartID: Hashable {
+    case tile(Int)
+    case caption(Int)
 }
 
 extension Message {
@@ -95,14 +98,15 @@ extension Message {
 
 /// Where an album's tiles go: rows of one to three, each row as wide as the grid and as high as its pictures
 /// need, so no picture is cropped more than its clamped shape asks. Of every way to cut the album into rows it
-/// takes the one whose height is closest to the target.
+/// takes the one whose height is closest to the target. It picks at the narrowest width, whatever the real one, so
+/// an album has the same rows on every screen, and the tiles measured at the widest cover the ones shown.
 struct AlbumGrid: Equatable, Sendable {
     /// Telegram's own limit for an album.
     static let maxTiles = 10
     static let spacing: CGFloat = 2
-    /// The narrowest tile a finger hits, on the narrowest grid: a 320 pt screen without the thread's margins, the
-    /// avatar and the room at the other side. Checked at that width always, so a grid keeps its rows on any screen.
-    static let narrowestTile: CGFloat = 44
+    /// The smallest tile a finger hits, both ways.
+    static let smallestTile: CGFloat = 44
+    /// The narrowest grid: a 320 pt screen without the thread's margins, the avatar and the room at the other side.
     static let narrowestGrid: CGFloat = 220
 
     let size: CGSize
@@ -110,28 +114,22 @@ struct AlbumGrid: Equatable, Sendable {
 
     init(ratios: [CGFloat], width: CGFloat) {
         let ratios = ratios.map { min(max($0, 0.6), 2) }
-        let target = width * 1.1
-        var best: (score: CGFloat, heights: [CGFloat], cuts: [Int])?
-        for cuts in Self.cuts(ratios.count) where Self.keepsTilesWide(ratios, cuts: cuts) {
-            var start = 0
-            var heights: [CGFloat] = []
-            for count in cuts {
-                let row = ratios[start..<start + count]
-                heights.append((width - Self.spacing * CGFloat(count - 1)) / row.reduce(0, +))
-                start += count
-            }
-            let height = heights.reduce(0, +) + Self.spacing * CGFloat(cuts.count - 1)
-            let score = abs(height - target)
-            if best == nil || score < best!.score - 0.5 { best = (score, heights, cuts) }
+        let target = Self.narrowestGrid * 1.1
+        var best: (score: CGFloat, cuts: [Int])?
+        for cuts in Self.cuts(ratios.count) {
+            let rows = Self.heights(ratios, cuts: cuts, width: Self.narrowestGrid)
+            guard Self.fitsFingers(ratios, cuts: cuts, heights: rows) else { continue }
+            let score = abs(rows.reduce(0, +) + Self.spacing * CGFloat(cuts.count - 1) - target)
+            if best == nil || score < best!.score - 0.5 { best = (score, cuts) }
         }
-        guard let best else {
+        guard let cuts = best?.cuts else {
             size = .zero
             tiles = []
             return
         }
         var tiles: [CGRect] = []
         var y: CGFloat = 0
-        for (height, count) in zip(best.heights, best.cuts) {
+        for (height, count) in zip(Self.heights(ratios, cuts: cuts, width: width), cuts) {
             var x: CGFloat = 0
             for _ in 0..<count {
                 let tile = CGRect(x: x, y: y, width: ratios[tiles.count] * height, height: height)
@@ -144,14 +142,21 @@ struct AlbumGrid: Equatable, Sendable {
         size = CGSize(width: width, height: max(0, y - Self.spacing))
     }
 
-    /// Rows of one and two always pass, so some cut does.
-    private static func keepsTilesWide(_ ratios: [CGFloat], cuts: [Int]) -> Bool {
+    /// The height of each row when it fills `width`.
+    private static func heights(_ ratios: [CGFloat], cuts: [Int], width: CGFloat) -> [CGFloat] {
         var start = 0
-        return cuts.allSatisfy { count in
-            let row = ratios[start..<start + count]
-            start += count
-            let height = (narrowestGrid - spacing * CGFloat(count - 1)) / row.reduce(0, +)
-            return row.allSatisfy { $0 * height >= narrowestTile }
+        return cuts.map { count in
+            defer { start += count }
+            return (width - spacing * CGFloat(count - 1)) / ratios[start..<start + count].reduce(0, +)
+        }
+    }
+
+    /// Rows of one and two always pass, so some cut does.
+    private static func fitsFingers(_ ratios: [CGFloat], cuts: [Int], heights: [CGFloat]) -> Bool {
+        var start = 0
+        return zip(cuts, heights).allSatisfy { count, height in
+            defer { start += count }
+            return height >= smallestTile && ratios[start..<start + count].allSatisfy { $0 * height >= smallestTile }
         }
     }
 
