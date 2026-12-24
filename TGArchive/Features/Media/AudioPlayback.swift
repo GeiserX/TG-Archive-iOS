@@ -27,10 +27,17 @@ final class AudioPlayback {
 
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var endObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var duration: Double = 0
 
+    @ObservationIgnored private let makePlayer: (AVPlayerItem) -> AVPlayer
+
     private static weak var current: AudioPlayback?
+
+    init(makePlayer: @escaping (AVPlayerItem) -> AVPlayer = { PlayerFactory.player(for: $0) }) {
+        self.makePlayer = makePlayer
+    }
 
     /// Pauses whatever plays, for the media viewer.
     static func pauseCurrent() {
@@ -46,6 +53,9 @@ final class AudioPlayback {
         case .playing, .loading:
             pause()
         case .paused:
+            resume()
+        case .idle where player != nil:
+            // Played to its end, and back at the start.
             resume()
         case .idle, .unsupported, .failed:
             start(endpoint, client: client, knownDuration: knownDuration, unauthorized: unauthorized)
@@ -65,6 +75,8 @@ final class AudioPlayback {
         loading = nil
         if let timeObserver { player?.removeTimeObserver(timeObserver) }
         timeObserver = nil
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
         player?.pause()
         player = nil
         if state != .unsupported && state != .failed { state = .idle }
@@ -98,12 +110,17 @@ final class AudioPlayback {
     }
 
     private func play(_ asset: AVURLAsset) {
-        let player = PlayerFactory.player(for: AVPlayerItem(asset: asset))
+        let item = AVPlayerItem(asset: asset)
+        let player = makePlayer(item)
         player.actionAtItemEnd = .pause
         self.player = player
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10),
                                                       queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.tick(time) }
+        }
+        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,
+                                                             object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finish() }
         }
         state = .playing
         player.play()
@@ -117,17 +134,19 @@ final class AudioPlayback {
     }
 
     private func tick(_ time: CMTime) {
-        guard let player else { return }
+        guard state == .playing else { return }
         let seconds = time.seconds.isFinite ? max(time.seconds, 0) : 0
         elapsed = seconds
         progress = duration > 0 ? min(seconds / duration, 1) : 0
-        // The item ended: back to the start, ready to play again.
-        if state == .playing, player.timeControlStatus == .paused, duration > 0, seconds >= duration - 0.25 {
-            player.seek(to: .zero)
-            state = .paused
-            elapsed = 0
-            progress = 0
-        }
+    }
+
+    /// The item played to its end: back to the start, ready to play again. The player says so itself; the time it
+    /// reports last can fall short of the length, and comes before it has stopped.
+    private func finish() {
+        player?.seek(to: .zero)
+        state = .idle
+        elapsed = 0
+        progress = 0
     }
 
     private static func takeOver(_ playback: AudioPlayback) {
