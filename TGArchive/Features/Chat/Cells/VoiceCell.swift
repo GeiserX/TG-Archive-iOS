@@ -128,6 +128,7 @@ enum AudioTitle {
 /// The newest finished transcript of a voice note or a round video, three lines folded, the rest on a tap.
 struct TranscriptView: View {
     let media: MessageMedia
+    var ground = Color.accentColor.opacity(0.1)
     @State private var expanded = false
 
     /// About three lines in a cell; a shorter transcript shows whole at every text size, without the toggle.
@@ -156,7 +157,7 @@ struct TranscriptView: View {
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(ground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Text("chat.transcript"))
         }

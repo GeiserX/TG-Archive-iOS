@@ -26,10 +26,8 @@ struct VideoNoteCell: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("preview.kind.videoNote"))
             }
-            TranscriptView(media: media)
-                // The note has no bubble of its own, so its words bring the bubble's colour.
-                .background(message.isOutgoing ? Color.outgoingBubble : Color.incomingBubble,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            // The note has no bubble of its own, so its words bring the bubble's colour.
+            TranscriptView(media: media, ground: message.isOutgoing ? .outgoingBubble : .incomingBubble)
                 .frame(maxWidth: MediaFrame.cardWidth, alignment: .leading)
         }
     }
