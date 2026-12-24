@@ -165,6 +165,26 @@ struct AudioPlaybackTests {
         playback.stop()
     }
 
+    @Test("A voice note shows its own length after it played when the archive gives none")
+    func lengthFromTheFile() async throws {
+        let player = SilentPlayer()
+        let playback = AudioPlayback { item in
+            player.replaceCurrentItem(with: item)
+            return player
+        }
+        let client = APIClient(server: DemoArchive.address, cookie: nil, configuration: .ephemeral)
+        #expect(playback.time(archived: nil) == nil)
+        #expect(playback.time(archived: 7) == "0:07")
+        playback.toggle(.media(ref: "bn9xLPViyAyVGYJEkdhCkg", key: "921_voice"), client: client, knownDuration: nil)
+        try await waitFor { playback.state != .loading }
+        #expect(playback.time(archived: nil) == "0:00", "it shows the elapsed time while it plays")
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: try #require(player.currentItem))
+        let length = try #require(playback.time(archived: nil), "no length after the end")
+        #expect(length != "0:00" && length == MediaFrame.duration(playback.duration))
+        #expect(playback.time(archived: 7) == "0:07")
+        playback.stop()
+    }
+
     private func media(_ json: String) throws -> MessageMedia {
         try ArchiveDecoder.decode(MessageMedia.self, from: Data(json.utf8))
     }

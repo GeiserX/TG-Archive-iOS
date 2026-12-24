@@ -24,12 +24,13 @@ final class AudioPlayback {
     private(set) var elapsed: Double = 0
     /// 0 to 1.
     private(set) var progress: Double = 0
+    /// Its length in seconds, from the file once it is read, else from the archive. Nil while neither says.
+    private(set) var duration: Double?
 
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var loading: Task<Void, Never>?
-    @ObservationIgnored private var duration: Double = 0
 
     @ObservationIgnored private let makePlayer: (AVPlayerItem) -> AVPlayer
 
@@ -42,6 +43,19 @@ final class AudioPlayback {
     /// Pauses whatever plays, for the media viewer.
     static func pauseCurrent() {
         current?.pause()
+    }
+
+    /// The elapsed time once playback started, else the length: the archive's, or the file's own when the archive
+    /// has none.
+    func time(archived: Double?) -> String? {
+        switch state {
+        case .playing, .paused: MediaFrame.duration(elapsed)
+        default: length(archived: archived)
+        }
+    }
+
+    func length(archived: Double?) -> String? {
+        MediaFrame.duration(archived) ?? MediaFrame.duration(duration)
     }
 
     var isActive: Bool { state == .loading || state == .playing }
@@ -103,7 +117,7 @@ final class AudioPlayback {
                 self.state = .failed
                 await unauthorized()
             case let .playable(seconds):
-                self.duration = seconds ?? knownDuration ?? 0
+                self.duration = seconds ?? knownDuration
                 self.play(asset)
             }
         }
@@ -137,7 +151,7 @@ final class AudioPlayback {
         guard state == .playing else { return }
         let seconds = time.seconds.isFinite ? max(time.seconds, 0) : 0
         elapsed = seconds
-        progress = duration > 0 ? min(seconds / duration, 1) : 0
+        progress = duration.map { $0 > 0 ? min(seconds / $0, 1) : 0 } ?? 0
     }
 
     /// The item played to its end: back to the start, ready to play again. The player says so itself; the time it

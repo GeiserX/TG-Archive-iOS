@@ -77,7 +77,7 @@ struct VoiceCell: View {
         HStack(spacing: 6) {
             Image(systemName: media.type == .voice ? "mic.fill" : "music.note")
                 .accessibilityHidden(true)
-            if let time = timeText {
+            if let time = playback.time(archived: media.duration) {
                 Text(verbatim: time).monospacedDigit()
             }
         }
@@ -89,14 +89,6 @@ struct VoiceCell: View {
         guard let store, case let .ready(session) = store.phase else { return }
         playback.toggle(media.original(in: context.ref), client: session.client,
                         knownDuration: media.duration) { await store.sessionEnded(session.client) }
-    }
-
-    /// The elapsed time once playback started, else the length.
-    private var timeText: String? {
-        switch playback.state {
-        case .playing, .paused: MediaFrame.duration(playback.elapsed)
-        default: MediaFrame.duration(media.duration)
-        }
     }
 
     /// Why nothing plays: a device without a decoder for the file, or a file that did not load.
@@ -113,7 +105,7 @@ struct VoiceCell: View {
 
     private var accessibilityText: Text {
         let kind = Text(LocalizedStringKey(media.type == .voice ? "preview.kind.voice" : "preview.kind.audio"))
-        let details = [MediaFrame.duration(media.duration), hasLinesBelow ? nil : footer?.accessibilityText]
+        let details = [playback.length(archived: media.duration), hasLinesBelow ? nil : footer?.accessibilityText]
         return details.compactMap(\.self).reduce(kind) { Text("\($0), \($1)") }
     }
 }
@@ -121,7 +113,7 @@ struct VoiceCell: View {
 /// An audio file's name without the archive's numeric prefix.
 enum AudioTitle {
     static func make(_ media: MessageMedia) -> String {
-        DocumentName.display(media.fileName) ?? String(localized: "preview.kind.audio")
+        DocumentName.title(of: media)
     }
 }
 
