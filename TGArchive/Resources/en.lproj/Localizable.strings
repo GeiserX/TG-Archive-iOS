@@ -108,10 +108,10 @@
 "settings.about" = "About";
 "settings.signOut" = "Sign Out";
 "settings.signOut.confirm.title" = "Sign out of this server?";
-"settings.signOut.confirm.message" = "Archive TG ends its session on your server and removes everything it kept on this device.";
+"settings.signOut.confirm.message" = "Archive TG ends its session on your server and removes your login, its cache and temporary file copies from this device. Your server address and username stay to fill in next time. Files you saved elsewhere stay where you saved them.";
 "settings.disconnect" = "Disconnect";
 "settings.disconnect.confirm.title" = "Disconnect from this server?";
-"settings.disconnect.confirm.message" = "Archive TG removes everything it kept on this device.";
+"settings.disconnect.confirm.message" = "Archive TG removes its cache and temporary file copies from this device. Your server address stays to fill in next time. Files you saved elsewhere stay where you saved them.";
 
 /* About. */
 "about.title" = "About";

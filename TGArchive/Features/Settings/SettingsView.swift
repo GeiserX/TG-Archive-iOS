@@ -25,7 +25,7 @@ struct SettingsView: View {
                             if session.isDemo {
                                 Text("demo.server")
                             } else {
-                                Text(verbatim: stored.server.host)
+                                Text(verbatim: stored.server.hostAndPort)
                             }
                         }
                         .accessibilityIdentifier("settings.server")

@@ -108,10 +108,10 @@
 "settings.about" = "Acerca de";
 "settings.signOut" = "Cerrar sesión";
 "settings.signOut.confirm.title" = "¿Cerrar sesión en este servidor?";
-"settings.signOut.confirm.message" = "Archive TG cierra su sesión en tu servidor y elimina todo lo que guardó en este dispositivo.";
+"settings.signOut.confirm.message" = "Archive TG cierra su sesión en tu servidor y elimina de este dispositivo tu inicio de sesión, su caché y las copias temporales de archivos. La dirección del servidor y el usuario se quedan para rellenarlos la próxima vez. Los archivos que guardaste en otro sitio se quedan donde los guardaste.";
 "settings.disconnect" = "Desconectar";
 "settings.disconnect.confirm.title" = "¿Desconectar de este servidor?";
-"settings.disconnect.confirm.message" = "Archive TG elimina todo lo que guardó en este dispositivo.";
+"settings.disconnect.confirm.message" = "Archive TG elimina de este dispositivo su caché y las copias temporales de archivos. La dirección del servidor se queda para rellenarla la próxima vez. Los archivos que guardaste en otro sitio se quedan donde los guardaste.";
 
 /* About. */
 "about.title" = "Acerca de";

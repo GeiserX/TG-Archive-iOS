@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import Testing
 @testable import TGArchive
 
@@ -113,6 +113,32 @@ struct SettingsModelTests {
         #expect(store.phase == .signIn(server.address, prefilledToken: nil, reason: nil))
         #expect(!store.lastSignOutWasLocalOnly)
         #expect(!model.isSigningOut)
+    }
+
+    @Test("The server address and the username stay after a sign-out, as its question says")
+    func staysToFillIn() async throws {
+        let server = MockServer(handler: FakeArchive.handler())
+        let (store, _) = try await signedIn(server)
+        await SettingsModel().signOut(using: store)
+        #expect(vault.stored == nil)
+        #expect(store.lastServer == server.address.baseURL.absoluteString)
+        #expect(store.lastUsername == "admin")
+    }
+
+    @Test("The server's row shows a port that is not the usual one", arguments: [
+        ("https://archive.example.com:8443", "archive.example.com:8443"), ("https://archive.example.com:443", "archive.example.com"),
+    ])
+    func port(_ address: String, _ shown: String) async throws {
+        let server = try #require(ServerAddress.parse(address)).address
+        let client = APIClient(server: server, cookie: nil, configuration: MockServer.configuration(), cache: cache)
+        let session = Session(stored: StoredSession(server: server, cookie: nil, cookieExpires: nil, username: nil,
+                                                    role: .anonymous, noDownload: false), client: client)
+        let screen = try HostedScreen(SettingsView(session: session).environment(FakeArchive.store(vault: vault)))
+        let label = String(localized: "settings.server")
+        #expect(await screen.wait { $0.element { $0.hasPrefix(label) } != nil })
+        let row = try #require(screen.element { $0.hasPrefix(label) })
+        #expect([row.accessibilityLabel, row.accessibilityValue].contains { $0?.hasSuffix(shown) == true }
+            || screen.element(shown) != nil)
     }
 
     @Test("Disconnect from an open server calls nothing and returns to connect")
