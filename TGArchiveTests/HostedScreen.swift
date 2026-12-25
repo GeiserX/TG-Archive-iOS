@@ -31,6 +31,12 @@ final class HostedScreen {
         return isReady(self)
     }
 
+    /// The views of one kind, from back to front.
+    func views<View: UIView>(_ kind: View.Type) -> [View] {
+        func all(in view: UIView) -> [View] { (view as? View).map { [$0] } ?? view.subviews.flatMap(all) }
+        return all(in: window)
+    }
+
     func element(_ label: String) -> NSObject? { element { $0 == label } }
     func element(_ matches: (String) -> Bool) -> NSObject? { elements.first { $0.accessibilityLabel.map(matches) ?? false } }
 

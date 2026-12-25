@@ -31,6 +31,7 @@
 "banner.dismiss" = "Cerrar";
 
 "common.cancel" = "Cancelar";
+"field.clear" = "Borrar texto";
 
 /* Connect screen. */
 "connect.intro" = "Archive TG lee las copias de Telegram-Archive, un servidor de código abierto que instalas tú. Escribe su dirección para leer aquí tu archivo.";

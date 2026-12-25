@@ -43,6 +43,16 @@ final class SignInModel {
         return text
     }
 
+    /// Whether `text` is `before` with one line break typed into it. A pasted link with a break in it is not.
+    static func isReturn(_ text: String, in before: String) -> Bool {
+        guard text.count == before.count + 1,
+              let typed = zip(text.indices, before).first(where: { text[$0] != $1 })?.0 ?? text.indices.last,
+              text[typed].isNewline else { return false }
+        var rest = text
+        rest.remove(at: typed)
+        return rest == before
+    }
+
     /// What the password's paste button hands over: the first non-empty string, without the spaces and line
     /// breaks a copy from a chat or a note adds around it, replaces the password.
     func pastePassword(_ strings: [String]) {

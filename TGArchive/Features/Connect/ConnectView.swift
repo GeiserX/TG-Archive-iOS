@@ -66,17 +66,22 @@ struct ConnectView: View {
 
     private var addressSection: some View {
         Section {
-            TextField(text: $model.address, prompt: Text("connect.address.prompt")) {
-                Text("connect.address.label")
+            HStack {
+                TextField(text: $model.address, prompt: Text("connect.address.prompt")) {
+                    Text("connect.address.label")
+                }
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .focused($addressFocused)
+                .onSubmit { connect() }
+                .accessibilityIdentifier("connect.address")
+
+                ClearButton(text: $model.address)
+                    .accessibilityIdentifier("connect.address.clear")
             }
-            .keyboardType(.URL)
-            .textContentType(.URL)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .submitLabel(.go)
-            .focused($addressFocused)
-            .onSubmit { connect() }
-            .accessibilityIdentifier("connect.address")
         } header: {
             Text("connect.address.label")
         } footer: {

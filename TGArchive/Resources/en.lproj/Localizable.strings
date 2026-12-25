@@ -31,6 +31,7 @@
 "banner.dismiss" = "Close";
 
 "common.cancel" = "Cancel";
+"field.clear" = "Clear text";
 
 /* Connect screen. */
 "connect.intro" = "Archive TG reads the backups of Telegram-Archive, an open source server you run yourself. Enter its address to read your archive here.";
