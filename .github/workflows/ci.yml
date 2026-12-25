@@ -119,7 +119,7 @@ jobs:
             -derivedDataPath build/dd -resultBundlePath build/results.xcresult \
             -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
             | tee build/test.log \
-            | grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
+            | grep --line-buffered -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
 
       # Also after a failed test step, so the retried tests of a red run are listed too.
       - name: Gate on the test count
@@ -212,6 +212,9 @@ jobs:
             | grep -E "error:|warning: .*\.swift|\*\* TEST BUILD"
 
       - name: Run the UI tests on an 11-inch iPad
+        # About 35 minutes when healthy. A step that times out fails the job, so the results below are kept;
+        # a job that hits its own limit is cancelled and keeps nothing.
+        timeout-minutes: 75
         env:
           TEST_RUNNER_TGARCHIVE_DEMO_URL: http://127.0.0.1:8000
         run: |
@@ -224,7 +227,7 @@ jobs:
             -derivedDataPath build/dd -resultBundlePath build/results-ipad.xcresult \
             -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
             | tee build/test-ipad.log \
-            | grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
+            | grep --line-buffered -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
           xcrun simctl shutdown "${{ steps.sim.outputs.udid }}"
 
       - name: Gate on the iPad test count
@@ -251,7 +254,7 @@ jobs:
             -derivedDataPath build/dd -resultBundlePath build/results-ipad-screenshots.xcresult \
             -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
             | tee build/test-ipad-screenshots.log \
-            | grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
+            | grep --line-buffered -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
           xcrun simctl shutdown "$udid"
 
       - name: Check the iPad store screenshots
