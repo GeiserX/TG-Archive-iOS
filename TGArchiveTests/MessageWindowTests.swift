@@ -83,6 +83,17 @@ struct MessageWindowTests {
         #expect(MessageWindow().newerCursor == nil)
     }
 
+    @Test("An older page with a higher id does not move the newer cursor, which would skip the messages between")
+    func newerCursorAfterAnOlderPage() throws {
+        var window = MessageWindow(anchored: [try ThreadFixture.plain(5, date: "2026-10-01T12:00:00")])
+        window.addOlder([try ThreadFixture.plain(90, date: "2026-09-01T12:00:00")], full: false)
+        #expect(window.newerCursor == .after(id: 5))
+        window.addNewer([try ThreadFixture.plain(6, date: "2026-10-01T12:01:00")], full: true)
+        #expect(window.newerCursor == .after(id: 6))
+        window.addNewer([], full: false)
+        #expect(window.newerCursor == .after(id: 6))
+    }
+
     @Test("An anchored window has newer messages until a newer page comes back short")
     func anchoredNewer() throws {
         var window = MessageWindow(anchored: try ThreadFixture.messages("messages-anchored-before"))
@@ -228,6 +239,8 @@ struct ChatThreadModelTests {
         await model.loadOlder()
         #expect(model.window.messages.map(\.id) == [9, 4, 5])
         #expect(!model.window.hasOlder)
+        await model.loadNewer()
+        #expect(server.requests(to: Self.messagesPath).last?.query["after_id"] == "5", "messages 6 to 8 are never asked for")
     }
 
     @Test("Jump to latest leaves the anchor for the newest page")
@@ -245,9 +258,11 @@ struct ChatThreadModelTests {
     /// `placing`: the page has come and waits for the thread to rest.
     @Test("Jump to latest calls off the page on its way, which then adds nothing", arguments: [false, true])
     func jumpDuringALoad(placing: Bool) async throws {
+        // A message that goes among those held, so the page has to wait for the thread.
         server.respond { request in
-            var response = Self.archive(request)
-            if request.query["after_id"] != nil, !placing { response.delay = 2 }
+            guard request.query["after_id"] != nil else { return Self.archive(request) }
+            var response = MockServer.Response.json(#"[{"id": 1300, "date": "2026-10-01T10:00:00Z"}]"#)
+            if !placing { response.delay = 2 }
             return response
         }
         let model = model(anchor: 1255)
@@ -264,8 +279,8 @@ struct ChatThreadModelTests {
         }
         #expect(model.loading == .newer)
         await model.jumpToLatest()
-        #expect(!model.window.hasNewer)
-        #expect(model.window.messages.map(\.id).min() == 1231 && model.window.messages.last?.id == 1275)
+        // The lowest id of that page is not its oldest message.
+        #expect(model.window == MessageWindow(newest: try ThreadFixture.messages("messages-weekend-hikers"), full: true))
         #expect(model.loading == nil && model.error == nil)
         let window = model.window
         page.cancel()

@@ -11,12 +11,15 @@ struct MessageWindow: Equatable, Sendable {
     private(set) var hasOlder = false
     /// Newer messages exist past the last one: only when the thread was opened at an anchor.
     private(set) var hasNewer = false
+    /// The highest id up to which the pages by id have come. A page by date can hold a much higher one.
+    private var newestID: Int?
 
     init() {}
 
     /// The newest page of a thread. `full` is true when the page came back as long as asked, so more may exist.
     init(newest page: [Message], full: Bool) {
         merge(page)
+        newestID = page.map(\.id).max()
         hasOlder = full
         hasNewer = false
     }
@@ -26,6 +29,7 @@ struct MessageWindow: Equatable, Sendable {
     /// that no message with a higher id has an earlier date.
     init(anchored page: [Message]) {
         merge(page)
+        newestID = page.map(\.id).max()
         hasOlder = !page.isEmpty
         hasNewer = true
     }
@@ -39,6 +43,7 @@ struct MessageWindow: Equatable, Sendable {
     /// Adds a newer page.
     mutating func addNewer(_ page: [Message], full: Bool) {
         merge(page)
+        newestID = (page.map(\.id) + [newestID].compactMap(\.self)).max()
         hasNewer = full
     }
 
@@ -47,9 +52,11 @@ struct MessageWindow: Equatable, Sendable {
         messages.first.map { .before(date: $0.date, id: $0.id) }
     }
 
-    /// The cursor for the page after the highest id held; the server's `after_id` bound is by id.
+    /// The cursor for the page of newer ids; the server's `after_id` bound is by id. It goes on where the last page by
+    /// id ended. An older page comes by date and can hold higher ids, as in a forum archived topic by topic: going on
+    /// from those would skip every message between.
     var newerCursor: MessageCursor? {
-        messages.map(\.id).max().map { .after(id: $0) }
+        newestID.map { .after(id: $0) }
     }
 
     /// Whether a page puts a message between those held, or above them. A page of newer ids can: ids are not a time

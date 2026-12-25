@@ -72,6 +72,50 @@ struct HitPlaceTests {
         }
     }
 
+    /// What was measured when, in milliseconds, for the text of a failure. Only changes, unless told otherwise.
+    @MainActor
+    private final class Trace: @MainActor CustomStringConvertible {
+        let start: ContinuousClock.Instant
+        private var last = ""
+        private var lines: [String] = []
+
+        init(start: ContinuousClock.Instant = .now) { self.start = start }
+
+        func note(_ frame: CGRect?, every: Bool = false) {
+            note(frame.map { "y \(Int($0.minY))...\(Int($0.maxY))" } ?? "not drawn", every: every)
+        }
+
+        func note(_ text: String, every: Bool = false) {
+            guard every || text != last else { return }
+            last = text
+            lines.append("\(Int((ContinuousClock.now - start) / .milliseconds(1))) ms \(text)")
+        }
+
+        var description: String { lines.joined(separator: ", ") }
+    }
+
+    /// A thread's offset at every frame of the display: the one set, and the one of the last frame that was shown.
+    @MainActor
+    private final class Offsets: NSObject {
+        let trace = Trace()
+        private weak var scroll: UIScrollView?
+        private var link: CADisplayLink?
+
+        init(_ scroll: UIScrollView) {
+            self.scroll = scroll
+            super.init()
+            // The link holds its target, so it ends itself.
+            link = CADisplayLink(target: self, selector: #selector(note))
+            link?.add(to: .main, forMode: .common)
+        }
+
+        @objc private func note() {
+            guard let scroll, ContinuousClock.now - trace.start < .seconds(3) else { return link?.invalidate() ?? () }
+            let shown = scroll.layer.presentation().map { "\(Int($0.bounds.minY))" } ?? "none"
+            trace.note("set \(Int(scroll.contentOffset.y)) shown \(shown) of \(Int(scroll.contentSize.height))")
+        }
+    }
+
     /// The tabs around a thread, and which of them shows.
     @MainActor @Observable
     final class Tabs { var shown = 0 }
@@ -127,21 +171,33 @@ struct HitPlaceTests {
     @Test("Late pages above, below and around it move nothing", arguments: [4, 40], Neighbour.allCases)
     func stays(first: Int, beside neighbour: Neighbour) async throws {
         let forum = Forum(first: first, place: first == 4 ? 1 : 19, neighbour: neighbour)
-        let (screen, _) = try open(forum) { Self.slow($0, 1.5) }
+        let (screen, server) = try open(forum) { Self.slow($0, 1.5) }
         #expect(await screen.wait { frame(forum.hit, in: $0) != nil })
+        let trace = Trace()
         // The first placement takes 1.2 s. The page of newer ids is asked for after it.
-        try await Task.sleep(for: .seconds(1.6))
+        for _ in 0..<16 {
+            trace.note(frame(forum.hit, in: screen))
+            try await Task.sleep(for: .milliseconds(100))
+        }
         let before = try #require(frame(forum.hit, in: screen), "the thread did not open at the hit")
-        #expect(screen.window.bounds.contains(before))
+        #expect(screen.window.bounds.contains(before), "hit: \(trace)")
 
         for _ in 0..<300 where frame(forum.late, in: screen) == nil && frame(forum.hit, in: screen) != nil {
+            trace.note(frame(forum.hit, in: screen))
             try await Task.sleep(for: .milliseconds(20))
         }
         // The pages after that one.
-        try await Task.sleep(for: .seconds(4))
-        let after = try #require(frame(forum.hit, in: screen), "the hit left the screen")
-        #expect(frame(forum.late, in: screen) != nil, "the late page is not in")
-        #expect(abs(after.maxY - before.maxY) <= 2, "the hit moved from \(before) to \(after)")
+        for _ in 0..<40 {
+            trace.note(frame(forum.hit, in: screen))
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let asked = server.requests.compactMap { request in
+            request.query["after_id"].map { "after \($0)" } ?? (request.query["before_date"] == nil ? nil : "older")
+        }
+        let after = try #require(frame(forum.hit, in: screen), "the hit left the screen; hit: \(trace); asked: \(asked)")
+        #expect(asked.first == "after \(forum.hit)", "asked: \(asked)")
+        #expect(frame(forum.late, in: screen) != nil, "the late page is not in; asked: \(asked)")
+        #expect(abs(after.maxY - before.maxY) <= 2, "the hit moved from \(before) to \(after); hit: \(trace); asked: \(asked)")
     }
 
     @Test("A late page that comes only with Retry does not push it away either")
@@ -158,16 +214,22 @@ struct HitPlaceTests {
         server.respond { request in
             request.path == "/api/chats/r/messages" ? Self.slow(Data(forum.page(request.query).utf8), 0.3) : .init(status: 404)
         }
+        let offsets = Offsets(try #require(screen.views(UIScrollView.self).first))
         #expect(try #require(screen.element(label)).accessibilityActivate())
         // Where the hit is from the moment the page is in. Later the thread is placed again, for the banner that left, and
         // that alone would bring the hit back.
         let old = Set((forum.first - 29...forum.hit).map { "Message \($0)." })
         let isIn = { screen.element { label in label.hasPrefix("Message ") && !old.contains { label.hasPrefix($0) } } != nil }
         #expect(await screen.wait { _ in isIn() }, "the page did not come")
+        let trace = Trace(start: offsets.trace.start)
+        var isPushed = false
         for _ in 0..<8 {
-            #expect(isInView(forum.hit, in: screen), "the page pushed the hit to \(String(describing: frame(forum.hit, in: screen)))")
+            isPushed = isPushed || !isInView(forum.hit, in: screen)
+            trace.note(frame(forum.hit, in: screen), every: true)
             try await Task.sleep(for: .milliseconds(20))
         }
+        // An offset under `shown` was on the screen; the hit's own place in the thread is its y plus the offset set then.
+        #expect(!isPushed, "the page pushed the hit; hit: \(trace); offsets: \(offsets.trace)")
         try await Task.sleep(for: .seconds(3))
         #expect(isInView(forum.hit, in: screen))
         #expect(frame(forum.late, in: screen) != nil)
@@ -220,6 +282,7 @@ struct HitPlaceTests {
         #expect(isInView(forum.newest, in: screen), "the thread left the newest message")
         #expect(screen.element(label) == nil)
     }
+
     @Test("Leaving the chat calls off a jump on its way, and the way to the newest message is there again after it")
     func leavingDuringAJump() async throws {
         let forum = Forum(first: 40, place: 19)

@@ -78,6 +78,10 @@ struct ChatView: View {
                 } action: { _, isFar in
                     isFarFromEnd = isFar
                 }
+                // The size of the gap, so that the first page reports it even when it stays a gap.
+                .onScrollGeometryChange(for: CGFloat.self) { max(0, $0.bounds.height - $0.contentSize.height) } action: { _, gap in
+                    pin.isThreadShort = gap > 0
+                }
                 .task(id: OlderAsk(edge: olderEdge, isHeldBack: model.error != nil, isAtTop: isAtTop)) { await loadOlderAtTop() }
                 .onAppear { scroller = proxy }
                 .frame(width: layout.laidOutSize?.width, height: layout.laidOutSize?.height)
@@ -323,7 +327,7 @@ struct ChatView: View {
         // A new scroll view (after a change of size) asks while the old one's request still winds down; wait
         // for it, or the spinner would stay with no request behind it. The spinner can also show for a moment
         // while the last page finds its place, and must not ask for another.
-        while model.loading != nil || pin.held != nil {
+        while model.loading != nil || pin.held != nil || newerGoesFirst {
             try? await Task.sleep(for: .milliseconds(100))
             if Task.isCancelled { return }
         }
@@ -331,6 +335,12 @@ struct ChatView: View {
         await model.loadOlder { await holdPlace(forPageAbove: true) }
         // A page with nothing new moves nothing.
         if olderEdge == edge { pin.held = nil }
+    }
+
+    /// A search hit that opens a thread shorter than the screen has too little under it: with a page above, the thread
+    /// could not scroll far enough to leave the hit where it is. The page of newer ids fills the space under it first.
+    private var newerGoesFirst: Bool {
+        model.window.hasNewer && model.error == nil && (!settled || pin.isThreadShort)
     }
 
     /// A scroll in motion ignores `scrollTo`, so the page waits for it to rest, and for a jump to end.
@@ -474,6 +484,8 @@ final class OlderPagePin {
 
     /// No finger on the thread, and no scroll running on.
     var isResting = true
+    /// The whole thread fits on the screen, with space left.
+    var isThreadShort = false
     private var lastMove = ContinuousClock.now
 
     func moved() { lastMove = .now }
