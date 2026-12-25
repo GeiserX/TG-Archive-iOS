@@ -29,6 +29,9 @@ enum MediaFailure: Error, Equatable, Sendable {
     }
 
     var isCancellation: Bool { self == .failed(.transport(.cancelled)) }
+
+    /// The server did not get to say whether this login may see the picture, so one it has already shown can stay.
+    var isPassing: Bool { if case .failed = self { true } else { false } }
 }
 
 /// Loads and decodes the images of one session: avatars, thumbnails and sticker files.
@@ -45,6 +48,8 @@ actor MediaLoader {
     nonisolated let files: FileStore
     private let sessionEnded: SessionEnded
     private let images = NSCache<NSString, UIImage>()
+    /// The avatars shown so far, by route, for a view that shows one again while the server is slow or fails.
+    private nonisolated let avatars = Mutex(NSCache<NSString, UIImage>())
     private var inFlight: [String: Flight] = [:]
     /// Originals run a few at a time, so a thread full of photos cannot fill the memory with their files.
     static let originalsAtOnce = 3
@@ -62,13 +67,36 @@ actor MediaLoader {
         self.files = files
         self.sessionEnded = sessionEnded
         images.countLimit = 300
+        avatars.withLock { $0.countLimit = 300 }
         // Photos decode to the size of their cell, a few megabytes each.
         images.totalCostLimit = 160 * 1024 * 1024
     }
 
     /// The image at a media route, decoded to at most `maxPixelSize` pixels on its long side.
     func image(for endpoint: Endpoint, maxPixelSize: Int) async throws(MediaFailure) -> UIImage {
-        try await image(for: endpoint, maxPixelSize: maxPixelSize, limit: nil)
+        do {
+            return try await image(for: endpoint, maxPixelSize: maxPixelSize, limit: nil)
+        } catch {
+            if endpoint.isAvatar, !error.isPassing { avatars.withLock { $0.removeObject(forKey: Self.key(endpoint)) } }
+            throw error
+        }
+    }
+
+    /// The avatar at this route as it was last shown, at once. The caller still asks the server.
+    nonisolated func shownAvatar(_ endpoint: Endpoint) -> UIImage? {
+        guard endpoint.isAvatar else { return nil }
+        return avatars.withLock { $0.object(forKey: Self.key(endpoint)) }
+    }
+
+    private nonisolated static func key(_ endpoint: Endpoint) -> NSString { endpoint.pathSegments.joined(separator: "/") as NSString }
+
+    /// Keeps the larger of two sizes: the header's is smaller than the list's.
+    private func remember(_ image: UIImage, at endpoint: Endpoint) {
+        guard endpoint.isAvatar else { return }
+        avatars.withLock {
+            let shown = $0.object(forKey: Self.key(endpoint))
+            if shown.map({ $0.longSide <= image.longSide }) ?? true { $0.setObject(image, forKey: Self.key(endpoint)) }
+        }
     }
 
     /// With a `limit` the app loads the file on its own, not because someone opened it: the transfer stops at that
@@ -89,11 +117,15 @@ actor MediaLoader {
             let task = Task<UIImage, any Error> { [request] in
                 let (data, etag) = try await Self.fetch(request, session: session, limit: limit)
                 let cacheKey = etag.map { "\(key)#\($0)" as NSString }
-                if let cacheKey, let image = self.images.object(forKey: cacheKey) { return image }
+                if let cacheKey, let image = self.images.object(forKey: cacheKey) {
+                    self.remember(image, at: endpoint)
+                    return image
+                }
                 let image = try await Self.decode(data, maxPixelSize: maxPixelSize)
                 // A purge during the decode emptied the cache; it stays empty.
                 try Task.checkCancellation()
                 if let cacheKey { self.images.setObject(image, forKey: cacheKey, cost: image.decodedBytes) }
+                self.remember(image, at: endpoint)
                 return image
             }
             (flight, place) = Flight.start(task)
@@ -196,6 +228,7 @@ actor MediaLoader {
         for flight in inFlight.values { flight.task.cancel() }
         inFlight = [:]
         images.removeAllObjects()
+        avatars.withLock { $0.removeAllObjects() }
     }
 
     /// Purges, and loads nothing more. The first thing a sign-out does.

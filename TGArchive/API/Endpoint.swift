@@ -50,6 +50,14 @@ enum Endpoint: Hashable, Sendable {
 
     /// Media bytes go through the HTTP cache and are revalidated with `If-None-Match` on every reuse.
     /// JSON is never served from the cache.
+    /// A chat's or a sender's picture. The app shows letters in its place when there is none.
+    var isAvatar: Bool {
+        switch self {
+        case .avatar, .senderAvatar: true
+        default: false
+        }
+    }
+
     var isMedia: Bool {
         switch self {
         case .media, .thumbnail, .avatar, .senderAvatar: true
@@ -62,7 +70,7 @@ enum Endpoint: Hashable, Sendable {
         self == .logout ? 5 : 30
     }
 
-    private var pathSegments: [String] {
+    var pathSegments: [String] {
         switch self {
         case .health: ["api", "health"]
         case .authCheck: ["api", "auth", "check"]

@@ -4,7 +4,8 @@ import SwiftUI
 ///
 /// It loads in `.task(id:)`, so a cell scrolled away cancels its download, and it asks the session's
 /// `MediaLoader`, which revalidates with the server on every load. The placeholder gets the failure, nil
-/// while loading, so a cell can show the downloads-off or missing tile.
+/// while loading, so a cell can show the downloads-off or missing tile. A picture that was shown stays when the server
+/// is slow or fails; one that the server refuses goes.
 struct RemoteImage<Content: View, Placeholder: View>: View {
     let endpoint: Endpoint
     /// The long side, in pixels, to decode to.
@@ -35,14 +36,15 @@ struct RemoteImage<Content: View, Placeholder: View>: View {
         Group {
             if let loaded, loaded.endpoint == endpoint {
                 content(Image(uiImage: loaded.image))
+            } else if failure?.isPassing ?? true, let shown = loader?.shownAvatar(endpoint) {
+                content(Image(uiImage: shown))
             } else {
                 placeholder(failure)
             }
         }
         .task(id: Load(id: endpoint, maxPixelSize: maxPixelSize)) {
             failure = nil
-            guard let store, case let .ready(session) = store.phase else { return }
-            let loader = MediaLoader.current(for: session, in: store)
+            guard let loader else { return }
             do {
                 let image = try await loader.image(for: endpoint, maxPixelSize: maxPixelSize)
                 // Cancelled for a replaced file, it can still end after the new one's load.
@@ -51,10 +53,15 @@ struct RemoteImage<Content: View, Placeholder: View>: View {
             } catch {
                 let mapped = error as? MediaFailure ?? .failed(APIError.from(transport: error))
                 guard !mapped.isCancellation, !Task.isCancelled else { return }
-                loaded = nil
+                if !mapped.isPassing { loaded = nil }
                 failure = mapped
             }
         }
+    }
+
+    private var loader: MediaLoader? {
+        guard let store, case let .ready(session) = store.phase else { return nil }
+        return MediaLoader.current(for: session, in: store)
     }
 }
 
