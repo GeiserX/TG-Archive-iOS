@@ -316,11 +316,11 @@ struct ReplyQuoteView: View {
                 if let sender = quote.sender {
                     Text(verbatim: sender)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(Color.insetAccent)
                 }
                 Text(verbatim: quote.text)
                     .font(.caption)
-                    .foregroundStyle(Color.bubbleMeta)
+                    .foregroundStyle(Color.insetMeta)
                     .lineLimit(2)
             }
         }

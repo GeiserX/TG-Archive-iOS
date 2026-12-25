@@ -5,6 +5,7 @@ import SwiftUI
 struct LinkCard: View {
     let preview: LinkPreview
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     static let identifier = "chat.linkCard"
 
@@ -38,17 +39,17 @@ struct LinkCard: View {
                     Text(verbatim: site)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.insetAccent)
-                        .lineLimit(1)
+                        .lineLimit(limit(1))
                 }
                 if let title = preview.title {
                     Text(verbatim: title)
                         .font(.subheadline.weight(.semibold))
-                        .lineLimit(2)
+                        .lineLimit(limit(2))
                 }
                 if let description = preview.description {
                     Text(verbatim: description)
                         .font(.subheadline)
-                        .lineLimit(4)
+                        .lineLimit(limit(4))
                 }
             }
             .multilineTextAlignment(.leading)
@@ -61,6 +62,9 @@ struct LinkCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .contentShape(Rectangle())
     }
+
+    /// At accessibility sizes a line holds a word or two, so a limit would cut most of the text.
+    private func limit(_ lines: Int) -> Int? { dynamicTypeSize.isAccessibilitySize ? nil : lines }
 
     private var spoken: String {
         [String(localized: "chat.linkPreview"), preview.site, preview.title, preview.description]

@@ -86,10 +86,10 @@ struct LinkCardTests {
         #expect(card.minY >= text.maxY)
         #expect(try #require(shown.element { $0 == time }).accessibilityFrame.minY >= card.maxY)
         #expect(card.width <= Shown.width)
-        // One, two and four lines with their leading and padding. A fifth line of the description is over the limit.
+        // At the largest sizes nothing is cut. Else one, two and four lines with their leading and padding. A fifth line of the description is over the limit.
         let line = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith:
             UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))).lineHeight
-        #expect(card.height > line * 7 && card.height < line * 9, "\(card.height) for lines of \(line)")
+        #expect(card.height > line * 7 && (card.height < line * 9) != size.isAccessibilitySize, "\(card.height) for lines of \(line)")
     }
 
     @Test("A card of one short line is still tall enough to tap")
