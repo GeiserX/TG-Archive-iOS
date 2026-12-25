@@ -26,6 +26,12 @@ struct ServerAddress: Hashable, Sendable, Codable {
 
     var isHTTPS: Bool { baseURL.scheme == "https" }
 
+    /// Whether a link to `other` leads here: the same host, port and path. The scheme's own port counts as one.
+    func isSameServer(as other: ServerAddress) -> Bool {
+        host.lowercased() == other.host.lowercased() && baseURL.path() == other.baseURL.path()
+            && baseURL.port ?? (isHTTPS ? 443 : 80) == other.baseURL.port ?? (other.isHTTPS ? 443 : 80)
+    }
+
     /// iOS lets the app use plain http here (`NSAllowsLocalNetworking`): a name without a dot, one under `.local`,
     /// or an address in a private range. Not `.lan`, `.home.arpa` or a VPN's 100.64.0.0/10.
     var allowsPlainHTTP: Bool {
@@ -49,6 +55,9 @@ struct ServerAddress: Hashable, Sendable, Codable {
     /// The token is never checked for format: the server only needs a non-empty string.
     static func parse(_ text: String) -> Parsed? {
         var rest = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A link copied from a chat or a mail can come with line breaks and spaces in it. A link has none of its own.
+        let joined = rest.filter { !$0.isWhitespace }
+        if joined.contains("#token=") { rest = joined }
         guard !rest.isEmpty, !rest.contains(where: \.isWhitespace) else { return nil }
 
         var token: String?

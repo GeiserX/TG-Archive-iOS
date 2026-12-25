@@ -25,6 +25,7 @@
 "session.error.busy" = "Ya se está iniciando sesión.";
 "session.error.wrongCredentials" = "Usuario o contraseña incorrectos.";
 "session.error.invalidLink" = "Este enlace no es válido, se ha revocado o ha caducado.";
+"session.error.otherServer" = "Este enlace es de otro servidor. Toca Otro servidor y pégalo allí.";
 
 /* The error banner (ErrorBanner). */
 "banner.retry" = "Reintentar";

@@ -32,15 +32,13 @@ final class SignInModel {
         self.lockout = lockout
     }
 
-    /// The token to send: the `#token=` part of a pasted link, otherwise the text as typed. Its format is never
-    /// checked; the server only needs a non-empty string.
-    var tokenValue: String? {
-        let text = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
-        if text.contains("#token="), let linked = ServerAddress.parse(text)?.token {
-            return linked
-        }
-        return text
+    /// The token to send: the `#token=` part of a pasted link, otherwise the text as typed, without line breaks. Its
+    /// format is never checked; the server only needs a non-empty string.
+    var tokenValue: String? { link?.token ?? token.filter { !$0.isNewline }.nonBlank }
+
+    /// The typed text as a share link.
+    private var link: ServerAddress.Parsed? {
+        ServerAddress.parse(token).flatMap { $0.token == nil ? nil : $0 }
     }
 
     /// Whether `text` is `before` with one line break typed into it. A pasted link with a break in it is not.
@@ -87,6 +85,11 @@ final class SignInModel {
                 try await store.signIn(username: trimmedUsername, password: password)
             case .shareLink:
                 guard let tokenValue else { return }
+                // Its token means nothing to this server, and would go to a server it is not for.
+                if let link, let server = store.signInServer, !link.address.isSameServer(as: server) {
+                    error = .otherServer
+                    return
+                }
                 try await store.signIn(token: tokenValue)
             }
             password = ""

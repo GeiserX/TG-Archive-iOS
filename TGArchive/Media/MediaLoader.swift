@@ -22,7 +22,7 @@ enum MediaFailure: Error, Equatable, Sendable {
     init(_ error: APIError) {
         switch error {
         case .forbidden: self = .downloadsOff
-        case .notFound: self = .missing
+        case .notFound, .server(status: 410, _): self = .missing
         case .unauthorized: self = .sessionEnded
         default: self = .failed(error)
         }

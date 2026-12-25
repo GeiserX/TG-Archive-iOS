@@ -21,6 +21,8 @@ struct SignInModelTests {
               ("  demo-share-link-not-a-secret \n", "demo-share-link-not-a-secret"),
               ("0f3c9a", "0f3c9a"),
               ("not hex, with spaces", "not hex, with spaces"),
+              ("0f3c\n9a", "0f3c9a"),
+              ("https://archive.example.com/#token=0f3c\n 9a", "0f3c9a"),
               ("#token=", "#token="),
           ])
     func tokenValue(_ typed: String, _ sent: String) {
@@ -107,6 +109,21 @@ struct SignInModelTests {
         #expect(body == ["username": "admin", "password": " pass word "])
         #expect(model.password.isEmpty)
         #expect(store.lastUsername == "admin")
+    }
+
+    @Test("A link for another server is not sent, and the error says where it goes")
+    func linkForAnotherServer() async throws {
+        let server = MockServer(handler: FakeArchive.handler())
+        let store = try await signInStore(server)
+        let model = SignInModel(prefilledToken: "https://other.example.com/#token=abc", username: nil)
+        await model.submit(using: store)
+        #expect(model.error == .otherServer)
+        #expect(server.requests(to: "/auth/token").isEmpty)
+        #expect(!SessionError.otherServer.canRetry)
+        model.token = "\(server.address.baseURL.absoluteString)/#token=abc"
+        #expect(model.error == nil)
+        await model.submit(using: store)
+        #expect(server.requests(to: "/auth/token").count == 1)
     }
 
     @Test("Wrong password: the error shows, the screen stays, and the password can be corrected")

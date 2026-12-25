@@ -25,6 +25,7 @@
 "session.error.busy" = "Already signing in.";
 "session.error.wrongCredentials" = "Wrong username or password.";
 "session.error.invalidLink" = "This link is invalid, revoked or expired.";
+"session.error.otherServer" = "This link is for another server. Tap Other Server and paste the link there.";
 
 /* The error banner (ErrorBanner). */
 "banner.retry" = "Retry";

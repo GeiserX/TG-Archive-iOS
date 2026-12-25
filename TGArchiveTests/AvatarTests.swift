@@ -41,7 +41,7 @@ struct AvatarTests {
         #expect(again.element { $0.hasPrefix("letters") } == nil)
     }
 
-    @Test("It goes when the server refuses it", arguments: [403, 404])
+    @Test("It goes when the server refuses it", arguments: [403, 404, 410])
     func refused(status: Int) async throws {
         let server = MockServer { _ in Self.png }
         let (store, loader) = try await signedIn(server)

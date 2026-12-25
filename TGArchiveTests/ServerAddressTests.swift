@@ -50,6 +50,23 @@ struct ServerAddressTests {
         #expect(ServerAddress.parse("example.com/#other=1")?.token == nil)
     }
 
+    @Test("Spaces and line breaks in a pasted link go; an address with a space stays refused")
+    func brokenLink() throws {
+        let parsed = try #require(ServerAddress.parse("https://example.com/archive/\n  #tok\nen=ab12 \r\ncd34\n"))
+        #expect(parsed.address.baseURL.absoluteString == "https://example.com/archive")
+        #expect(parsed.token == "ab12cd34")
+        #expect(ServerAddress.parse("https://two words.com") == nil)
+    }
+
+    @Test("The same server: host, port and path, whatever the case and with the scheme's own port or not", arguments: [
+        ("https://Archive.example.com:443/", true), ("https://archive.example.com", true), ("https://other.example.com", false),
+        ("https://archive.example.com:8443", false), ("https://archive.example.com/other", false),
+    ])
+    func sameServer(_ other: String, _ isSame: Bool) throws {
+        let server = try #require(ServerAddress.parse("https://archive.example.com")).address
+        #expect(server.isSameServer(as: try #require(ServerAddress.parse(other)).address) == isSame)
+    }
+
     @Test("Every request is built under the path prefix, never at the root")
     func prefixKept() throws {
         let address = try #require(ServerAddress.parse("https://example.com/tg")).address

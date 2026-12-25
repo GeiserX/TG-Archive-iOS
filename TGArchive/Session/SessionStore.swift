@@ -36,6 +36,8 @@ enum SessionError: Error, Equatable, Sendable {
     case wrongCredentials
     /// `/auth/token` answered 401: the share link is invalid, revoked or expired.
     case invalidLink
+    /// The pasted link leads to another server than the one on the sign-in page.
+    case otherServer
     /// The app guessed https for a local address typed without http:// or https://, and nothing answered.
     case nothingOverHTTPS
     case api(APIError)
@@ -45,7 +47,7 @@ enum SessionError: Error, Equatable, Sendable {
         switch self {
         case .nothingOverHTTPS: true
         case let .api(error): error.canRetry
-        case .invalidAddress, .setupRequired, .proxyAuthUnsupported, .busy, .noServer, .wrongCredentials, .invalidLink: false
+        case .invalidAddress, .setupRequired, .proxyAuthUnsupported, .busy, .noServer, .wrongCredentials, .invalidLink, .otherServer: false
         }
     }
 
@@ -63,6 +65,7 @@ enum SessionError: Error, Equatable, Sendable {
         case .noServer: String(localized: "session.error.invalidAddress")
         case .wrongCredentials: String(localized: "session.error.wrongCredentials")
         case .invalidLink: String(localized: "session.error.invalidLink")
+        case .otherServer: String(localized: "session.error.otherServer")
         case .nothingOverHTTPS: String(localized: "connect.error.noHTTPS")
         case let .api(error): error.message
         }
@@ -259,7 +262,8 @@ final class SessionStore {
         phase = .ready(Session(stored: stored, client: DemoArchive.client()))
     }
 
-    private var signInServer: ServerAddress? {
+    /// Where a sign-in goes.
+    var signInServer: ServerAddress? {
         switch phase {
         case let .signIn(server, _, _): server
         case let .ready(session): session.stored.server
