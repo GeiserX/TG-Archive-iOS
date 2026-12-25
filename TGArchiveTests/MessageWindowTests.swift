@@ -613,24 +613,20 @@ struct ChatThreadModelTests {
 
     @Test("A jump that a second tap has called off does not call off the second")
     func secondJump() async throws {
-        let gate = MockServer.Gate()
         serve(1...100, date: Self.minute)
         let model = model(anchor: 20)
         await model.open()
+        let gate = MockServer.Gate()
         serve(1...100, date: Self.minute, gate: gate)
-        let page = Task { await model.loadNewer() }
+        let second = Task { await model.jumpToLatest() }
         while server.requests(to: Self.messagesPath).count < 2 { try await Task.sleep(for: .milliseconds(5)) }
-        // The first tap answers at once, so that both wait for the page to wind down.
-        serve(1...100, date: Self.minute)
+        // The first gets its turn only now, called off, with the load of the second on its way.
         let first = Task { await model.jumpToLatest() }
-        let second = Task {
-            first.cancel()
-            await model.jumpToLatest()
-        }
-        await second.value
+        first.cancel()
         await first.value
-        await page.value
-        #expect(!model.window.hasNewer, "neither tap led to the newest page")
+        gate.open()
+        await second.value
+        #expect(!model.window.hasNewer, "the second tap did not lead to the newest page")
         #expect(model.window.messages.last?.id == 100)
         #expect(model.loading == nil)
     }

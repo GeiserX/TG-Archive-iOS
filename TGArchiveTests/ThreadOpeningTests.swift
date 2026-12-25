@@ -154,6 +154,37 @@ struct ThreadOpeningTests {
         sight.stop()
     }
 
+    /// A pane that keeps changing its size never lets the thread come to rest.
+    @Test("A thread that finds no rest opens two seconds after its first page")
+    func openingLimit() async throws {
+        let gate = MockServer.Gate()
+        let server = MockServer { request in
+            guard request.path == "/api/chats/r/messages" else { return .init(status: 404) }
+            return .init(headers: ["Content-Type": "application/json"], body: Data(Self.page(request.query, of: 200).utf8), gate: gate)
+        }
+        let client = APIClient(server: server.address, cookie: nil, configuration: MockServer.configuration(), cache: MockServer.cache())
+        let session = Session(stored: StoredSession(server: server.address, cookie: nil, cookieExpires: nil, username: nil,
+                                                    role: .anonymous, noDownload: false), client: client)
+        let screen = try HostedScreen(NavigationStack { ChatView(session: session, ref: "r", title: "Long") }
+            .environment(FakeArchive.store(vault: MemoryVault())))
+        let size = screen.window.frame.size
+        // The thread is laid out at the full size first.
+        #expect(await screen.wait { ($0.views(UIScrollView.self).first?.bounds.height ?? 0) > size.height / 2 })
+        let start = ContinuousClock.now
+        gate.open()
+        let sight = Sight(screen, target: 200)
+        // Never a size again that the thread was laid out at, and never one for as long as a new layout takes.
+        // The first points only take from the safe area at the bottom.
+        for turn in 1...200 where sight.firstSeen == nil {
+            screen.window.frame.size.height = size.height - 60 - CGFloat(turn * 2)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        sight.stop()
+        let opened = try #require(sight.firstSeen, "the thread waits for a rest that never comes") - start
+        #expect(opened > .seconds(1.9), "the thread came to rest, so this says nothing about the limit")
+        #expect(opened < .seconds(5), "the thread opened after \(opened)")
+    }
+
     /// What the page after the hit brings.
     enum Late: CaseIterable, Sendable {
         /// Messages that all belong under the hit, or every other one far above it, or all of them above it, or none. The
