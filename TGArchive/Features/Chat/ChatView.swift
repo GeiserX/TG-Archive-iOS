@@ -218,9 +218,10 @@ struct ChatView: View {
         model.window.rowID(of: messageID, noDownload: context.noDownload)
     }
 
-    /// What shows above the first row: the oldest message held, and whether more can come.
+    /// How far the pages above have come, and whether more can come. Not by the first message: an imported one can stay
+    /// the first while pages go in under it.
     private var olderEdge: OlderEdge {
-        OlderEdge(first: model.window.messages.first?.id, hasOlder: model.window.hasOlder)
+        OlderEdge(cursor: model.window.olderCursor, hasOlder: model.window.hasOlder)
     }
 
     /// The rows that can hold the thread's place while a page comes in, best first, each by its last message: for a page
@@ -238,9 +239,11 @@ struct ChatView: View {
         return model.window.rows(noDownload: context.noDownload).first { $0.contains(anchor) }?.last.id
     }
 
-    /// The second row comes first: a page above the first one can take its day header, or give its album more photos.
+    /// The first two rows under the place where a page above goes in. The second comes first: a page above the first one
+    /// can take its day header, or give its album more photos.
     private func topRows(_ rows: [ThreadRow]) -> [Int] {
-        rows.prefix(2).reversed().map(\.last.id)
+        guard let oldest = model.window.oldest else { return [] }
+        return rows.drop { !$0.contains(oldest.id) }.prefix(2).reversed().map(\.last.id)
     }
 
     /// Nothing older: the chat, or the topic, starts here. As high as the spinner it replaces, unless its text
@@ -443,7 +446,7 @@ final class ChatAvailability {
 
 /// The top of a thread: a change of it is a page that came in above, or the end of them.
 private struct OlderEdge: Equatable {
-    let first: Int?
+    let cursor: MessageCursor?
     let hasOlder: Bool
 }
 

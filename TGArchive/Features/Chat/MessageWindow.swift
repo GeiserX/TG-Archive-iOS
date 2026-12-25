@@ -13,6 +13,8 @@ struct MessageWindow: Equatable, Sendable {
     private(set) var hasNewer = false
     /// The highest id up to which the pages by id have come. A page by date can hold a much higher one.
     private var newestID: Int?
+    /// The oldest message up to which the pages by date have come. A page by id can hold a much older one.
+    private(set) var oldest: Message?
 
     init() {}
 
@@ -20,6 +22,7 @@ struct MessageWindow: Equatable, Sendable {
     init(newest page: [Message], full: Bool) {
         merge(page)
         newestID = page.map(\.id).max()
+        oldest = messages.first
         hasOlder = full
         hasNewer = false
     }
@@ -30,6 +33,7 @@ struct MessageWindow: Equatable, Sendable {
     init(anchored page: [Message]) {
         merge(page)
         newestID = page.map(\.id).max()
+        oldest = messages.first
         hasOlder = !page.isEmpty
         hasNewer = true
     }
@@ -37,6 +41,7 @@ struct MessageWindow: Equatable, Sendable {
     /// Adds an older page.
     mutating func addOlder(_ page: [Message], full: Bool) {
         merge(page)
+        oldest = (page + [oldest].compactMap(\.self)).min { ($0.date, $0.id) < ($1.date, $1.id) }
         hasOlder = full
     }
 
@@ -47,9 +52,11 @@ struct MessageWindow: Equatable, Sendable {
         hasNewer = full
     }
 
-    /// The cursor for the page before the oldest message: its date and id, as the server pages.
+    /// The cursor for the page of older messages: a date and id, as the server pages. It goes on where the last page by
+    /// date ended. A page of newer ids can bring an imported message with a far older date: going on from that would
+    /// skip every message between.
     var olderCursor: MessageCursor? {
-        messages.first.map { .before(date: $0.date, id: $0.id) }
+        oldest.map { .before(date: $0.date, id: $0.id) }
     }
 
     /// The cursor for the page of newer ids; the server's `after_id` bound is by id. It goes on where the last page by

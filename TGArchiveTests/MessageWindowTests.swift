@@ -24,6 +24,75 @@ enum ThreadFixture {
     }
 }
 
+/// The same numbers for the same seed (SplitMix64).
+struct SeededGenerator: RandomNumberGenerator {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// A chat whose ids are no time order, paged by the server's rules.
+struct MixedHistory: Sendable {
+    enum Order {
+        case olderFirst, newerFirst, mixed
+
+        func takesOlder(using random: inout SeededGenerator) -> Bool {
+            self == .mixed ? Bool.random(using: &random) : self == .olderFirst
+        }
+    }
+
+    let messages: [Message]
+
+    /// Each message `minutes` after the same moment, by id.
+    init(minutes: [Int: Int]) throws {
+        messages = try minutes.map { id, minute in
+            try ThreadFixture.plain(id, date: Date(timeIntervalSince1970: 1_770_000_000 + Double(minute) * 60).ISO8601Format())
+        }
+    }
+
+    /// In order of time, but for a run archived late, single messages imported with any date, and equal dates.
+    init(random: inout SeededGenerator) throws {
+        let count = Int.random(in: 1...80, using: &random)
+        var minutes = Dictionary(uniqueKeysWithValues: (1...count).map { ($0, $0 * 10) })
+        if Bool.random(using: &random) {
+            let run = Int.random(in: 1...count, using: &random)...count
+            let shift = Int.random(in: 0...count * 10, using: &random)
+            for id in run { minutes[id]! -= shift }
+        }
+        for _ in 0..<Int.random(in: 0...3, using: &random) {
+            minutes[Int.random(in: 1...count, using: &random)] = Int.random(in: 0...count * 10, using: &random) / 10 * 10
+        }
+        for id in 1...count where id % 7 == 3 && Bool.random(using: &random) && minutes.count > 1 { minutes[id] = nil }
+        try self.init(minutes: minutes)
+    }
+
+    /// Ids above one by id, ids below one by id, else by date. Newest first.
+    func page(_ cursor: MessageCursor, size: Int) -> [Message] {
+        let byID = messages.sorted { $0.id > $1.id }
+        let byDate = messages.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+        return switch cursor {
+        case .newest: Array(byDate.prefix(size))
+        case let .before(date, id): Array(byDate.filter { ($0.date, $0.id) < (date, id) }.prefix(size))
+        case let .beforeID(id): Array(byID.filter { $0.id < id }.prefix(size))
+        case let .after(id): Array(byID.filter { $0.id > id }.suffix(size))
+        }
+    }
+
+    /// Under the ids of a hit's first page, but later than its oldest message: neither cursor goes there.
+    func gap(hit: Int, size: Int) -> Set<Int> {
+        let first = page(.beforeID(hit + 1), size: size)
+        guard let lowest = first.map(\.id).min(),
+              let oldest = first.min(by: { ($0.date, $0.id) < ($1.date, $1.id) }) else { return [] }
+        return Set(messages.filter { $0.id < lowest && ($0.date, $0.id) > (oldest.date, oldest.id) }.map(\.id))
+    }
+}
+
 @Suite("Message window")
 struct MessageWindowTests {
     @Test("The newest page shows oldest first, with more above only when the page came back full")
@@ -92,6 +161,46 @@ struct MessageWindowTests {
         #expect(window.newerCursor == .after(id: 6))
         window.addNewer([], full: false)
         #expect(window.newerCursor == .after(id: 6))
+    }
+
+    @Test("A newer page with an older date does not move the older cursor, which would skip the messages between")
+    func olderCursorAfterANewerPage() throws {
+        let hit = try ThreadFixture.plain(5, date: "2026-10-01T12:00:00")
+        var window = MessageWindow(anchored: [hit])
+        window.addNewer([try ThreadFixture.plain(6, date: "2025-10-01T12:00:00")], full: false)
+        #expect(window.messages.map(\.id) == [6, 5])
+        #expect(window.olderCursor == .before(date: hit.date, id: 5))
+        // This page goes in between, and the next one goes on from its end.
+        let older = try ThreadFixture.plain(4, date: "2026-09-01T12:00:00")
+        window.addOlder([older], full: true)
+        #expect(window.messages.map(\.id) == [6, 4, 5])
+        #expect(window.olderCursor == .before(date: older.date, id: 4))
+        window.addOlder([], full: false)
+        #expect(window.olderCursor == .before(date: older.date, id: 4))
+    }
+
+    /// Seeded, so a failure comes back. `MixedHistory.gap` is what no cursor of the server reaches from the first page.
+    @Test("Whatever the ids and dates, and in any order of pages, every message loads and paging ends", arguments: 1...40)
+    func everyMessageLoads(seed: UInt64) throws {
+        var random = SeededGenerator(state: seed)
+        let history = try MixedHistory(random: &random)
+        let hit = try #require(history.messages.map(\.id).randomElement(using: &random))
+        let size = 5
+        for order in [MixedHistory.Order.olderFirst, .newerFirst, .mixed] {
+            var window = MessageWindow(anchored: history.page(.beforeID(hit + 1), size: size))
+            var asked: [MessageCursor] = []
+            while window.hasOlder || window.hasNewer, asked.count < 100 {
+                let older = window.hasOlder && (!window.hasNewer || order.takesOlder(using: &random))
+                let cursor = try #require(older ? window.olderCursor : window.newerCursor)
+                asked.append(cursor)
+                let page = history.page(cursor, size: size)
+                if older { window.addOlder(page, full: page.count == size) } else { window.addNewer(page, full: page.count == size) }
+            }
+            #expect(!window.hasOlder && !window.hasNewer, "\(order): paging does not end")
+            #expect(Set(asked).count == asked.count, "\(order): a page was asked for twice")
+            let lost = Set(history.messages.map(\.id)).subtracting(window.messages.map(\.id))
+            #expect(lost == history.gap(hit: hit, size: size), "\(order): lost messages")
+        }
     }
 
     @Test("An anchored window has newer messages until a newer page comes back short")
@@ -243,6 +352,61 @@ struct ChatThreadModelTests {
         #expect(server.requests(to: Self.messagesPath).last?.query["after_id"] == "5", "messages 6 to 8 are never asked for")
     }
 
+    enum Archive: CaseIterable, Sendable {
+        /// The page above the hit brings ids 85 to 104, the oldest messages. Ids 7 to 84 are later than the hit.
+        case olderPageHasHighIDs
+        /// The page after the hit brings id 161, older than ids 11 to 110, which are not loaded yet.
+        case newerPageHasAnOldDate
+        /// Both at once: ids 171 to 230 are the oldest messages, and id 165 is older than most.
+        case both
+
+        var hit: Int {
+            switch self {
+            case .olderPageHasHighIDs: 6
+            case .newerPageHasAnOldDate, .both: 160
+            }
+        }
+
+        var minutes: [Int: Int] {
+            switch self {
+            case .olderPageHasHighIDs: Dictionary(uniqueKeysWithValues: (1...104).map { ($0, $0 > 84 ? $0 : 1000 + $0) })
+            case .newerPageHasAnOldDate: Dictionary(uniqueKeysWithValues: (1...161).map { ($0, $0 == 161 ? 105 : $0 * 10) })
+            case .both: Dictionary(uniqueKeysWithValues: (1...230).map { ($0, $0 > 170 ? $0 : $0 == 165 ? 1055 : 1000 + $0 * 10) })
+            }
+        }
+    }
+
+    @Test("Every message loads whichever side is paged first, and no page is asked for twice", arguments: Archive.allCases, [true, false])
+    func pagesInBothOrders(archive: Archive, olderFirst: Bool) async throws {
+        let minutes = archive.minutes
+        let history = try MixedHistory(minutes: minutes)
+        let dates = history.messages.reduce(into: [Int: String]()) { $0[$1.id] = $1.date.ISO8601Format() }
+        server.respond { request in
+            guard request.path == Self.messagesPath else { return .json(#"{"detail": "Not Found"}"#, status: 404) }
+            let query = request.query
+            let cursor: MessageCursor
+            if let after = query["after_id"].flatMap({ Int($0) }) {
+                cursor = .after(id: after)
+            } else if let before = query["before_id"].flatMap({ Int($0) }) {
+                cursor = query["before_date"].flatMap { try? Date($0, strategy: .iso8601) }.map { .before(date: $0, id: before) } ?? .beforeID(before)
+            } else {
+                cursor = .newest
+            }
+            let page = history.page(cursor, size: 50).map { #"{"id": \#($0.id), "date": "\#(dates[$0.id]!)"}"# }
+            return .json("[\(page.joined(separator: ","))]")
+        }
+        let model = model(anchor: archive.hit)
+        await model.open()
+        for _ in 0..<12 where model.window.hasOlder || model.window.hasNewer {
+            if model.window.hasOlder, olderFirst || !model.window.hasNewer { await model.loadOlder() } else { await model.loadNewer() }
+        }
+        #expect(model.error == nil)
+        #expect(!model.window.hasOlder && !model.window.hasNewer, "paging does not end")
+        #expect(Set(minutes.keys).subtracting(model.window.messages.map(\.id)).sorted() == [], "lost messages")
+        let asked = server.requests(to: Self.messagesPath).map(\.query)
+        #expect(Set(asked).count == asked.count, "a page was asked for twice: \(asked)")
+    }
+
     @Test("Jump to latest leaves the anchor for the newest page")
     func jumpToLatest() async throws {
         server.respond(Self.archive)
@@ -262,23 +426,28 @@ struct ChatThreadModelTests {
         server.respond { request in
             guard request.query["after_id"] != nil else { return Self.archive(request) }
             var response = MockServer.Response.json(#"[{"id": 1300, "date": "2026-10-01T10:00:00Z"}]"#)
-            if !placing { response.delay = 2 }
+            if !placing { response.delay = 10 }
             return response
         }
         let model = model(anchor: 1255)
         await model.open()
         var isPlacing = false
+        var isCalledOff = false
         let page = Task {
             await model.loadNewer {
                 isPlacing = true
-                while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+                for _ in 0..<300 where !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+                isCalledOff = Task.isCancelled
             }
         }
         for _ in 0..<200 where placing ? !isPlacing : server.requests(to: Self.messagesPath).count < 2 {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(model.loading == .newer)
+        let tap = ContinuousClock.now
         await model.jumpToLatest()
+        #expect(isCalledOff == placing)
+        #expect(ContinuousClock.now - tap < .seconds(8), "it waited for the page")
         // The lowest id of that page is not its oldest message.
         #expect(model.window == MessageWindow(newest: try ThreadFixture.messages("messages-weekend-hikers"), full: true))
         #expect(model.loading == nil && model.error == nil)

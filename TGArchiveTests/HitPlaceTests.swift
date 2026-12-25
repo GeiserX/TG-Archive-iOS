@@ -266,6 +266,45 @@ struct HitPlaceTests {
         #expect(moves.contains { $0 <= 2 }, "the rows in the middle moved by \(moves)")
     }
 
+    /// Message 161 was imported late with an old date. It comes with the page of newer ids and stays the first message,
+    /// while the pages above go in under it.
+    @Test("An imported message that stays on top does not end the pages above")
+    func pagesUnderAnImportedMessage() async throws {
+        let history = try MixedHistory(minutes: Dictionary(uniqueKeysWithValues: (1...161).map { ($0, $0 == 161 ? 5 : $0 * 10) }))
+        let dates = history.messages.reduce(into: [Int: String]()) { $0[$1.id] = $1.date.ISO8601Format() }
+        let server = MockServer { request in
+            guard request.path == "/api/chats/r/messages" else { return .init(status: 404) }
+            let before = request.query["before_id"].flatMap { Int($0) } ?? 0
+            let cursor: MessageCursor = if let after = request.query["after_id"].flatMap({ Int($0) }) {
+                .after(id: after)
+            } else if let date = request.query["before_date"].flatMap({ try? Date($0, strategy: .iso8601) }) {
+                .before(date: date, id: before)
+            } else {
+                .beforeID(before)
+            }
+            let page = history.page(cursor, size: 50).map { #"{"id": \#($0.id), "date": "\#(dates[$0.id]!)", "text": "Message \#($0.id)."}"# }
+            return .json("[\(page.joined(separator: ","))]")
+        }
+        let client = APIClient(server: server.address, cookie: nil, configuration: MockServer.configuration(), cache: MockServer.cache())
+        let session = Session(stored: StoredSession(server: server.address, cookie: nil, cookieExpires: nil, username: nil,
+                                                    role: .anonymous, noDownload: false), client: client)
+        let screen = try HostedScreen(NavigationStack { ChatView(session: session, ref: "r", title: "Import", anchor: 160) }
+            .environment(FakeArchive.store(vault: MemoryVault())))
+        #expect(await screen.wait { frame(160, in: $0) != nil })
+        try await Task.sleep(for: .seconds(2))
+        let start = String(localized: "chat.start")
+        for _ in 0..<60 where screen.element(start) == nil {
+            let scroll = try #require(screen.views(UIScrollView.self).first)
+            let top = -scroll.adjustedContentInset.top
+            if scroll.contentOffset.y > top + 1 { scroll.setContentOffset(CGPoint(x: 0, y: top), animated: false) }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        // A spinner that leaves the screen gives its request up and asks again, so a page can be there twice.
+        let asked = server.requests.compactMap { $0.query["before_date"] == nil ? nil : $0.query["before_id"] }
+        #expect(Set(asked) == ["111", "61", "11"], "the pages above: \(asked)")
+        #expect(screen.element(start) != nil, "the thread never came to its start")
+    }
+
     @Test("Jump to latest wins over a page on its way, and that page does not pull the thread back")
     func jumpDuringALoad() async throws {
         let forum = Forum(first: 40, place: 19)
