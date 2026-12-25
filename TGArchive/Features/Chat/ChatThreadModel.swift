@@ -117,32 +117,45 @@ final class ChatThreadModel {
         do {
             switch direction {
             case .first:
-                // An anchor opens on the page that holds it: ids below anchor + 1, newest first.
+                // An anchor opens on the page that holds it: ids below anchor + 1, newest first. No id is above the
+                // largest one, so there the newest page does.
                 var cursor = MessageCursor.newest
-                if !newest, !loaded, let anchor { cursor = .beforeID(anchor + 1) }
-                let fromAnchor = cursor != .newest
+                if !newest, !loaded, let anchor, anchor < .max { cursor = .beforeID(anchor + 1) }
                 let needsChat = chat == nil
                 async let info: Chat? = needsChat ? optionalChat() : nil
-                let page: MessagePage = try await client.get(endpoint(cursor))
+                var page: MessagePage = try await client.get(endpoint(cursor))
+                try check(page, goesOn: !page.messages.isEmpty)
+                // The hit is gone, and everything before it too.
+                if cursor != .newest, page.messages.isEmpty {
+                    cursor = .newest
+                    page = try await client.get(endpoint(cursor))
+                    try check(page, goesOn: !page.messages.isEmpty)
+                }
                 let row = await info
                 guard !Task.isCancelled else { return }
                 if let row { chat = row }
-                window = fromAnchor
-                    ? MessageWindow(anchored: page.messages)
-                    : MessageWindow(newest: page.messages, full: isFull(page))
+                window = cursor == .newest
+                    ? MessageWindow(newest: page.messages, full: isFull(page))
+                    : MessageWindow(anchored: page.messages)
                 loaded = true
             case .older:
                 guard let cursor = window.olderCursor else { return }
                 let page: MessagePage = try await client.get(endpoint(cursor))
+                var next = window
+                next.addOlder(page.messages, full: isFull(page))
+                try check(page, goesOn: next.olderCursor != cursor)
                 await ready()
                 guard !Task.isCancelled else { return }
-                window.addOlder(page.messages, full: isFull(page))
+                window = next
             case .newer:
                 guard let cursor = window.newerCursor else { return }
                 let page: MessagePage = try await client.get(endpoint(cursor))
+                var next = window
+                next.addNewer(page.messages, full: isFull(page))
+                try check(page, goesOn: next.newerCursor != cursor)
                 if window.takesAmong(page.messages) { await ready() }
                 guard !Task.isCancelled else { return }
-                window.addNewer(page.messages, full: isFull(page))
+                window = next
             }
             error = nil
             failed = nil
@@ -177,6 +190,12 @@ final class ChatThreadModel {
     /// A page as long as asked may have more behind it. Messages that did not decode still count.
     private func isFull(_ page: MessagePage) -> Bool {
         page.messages.count + page.dropped >= Self.pageSize
+    }
+
+    /// A full page says that more is behind it. When it does not move the cursor, as when none of its messages decodes,
+    /// the same page would come again and hide the rest without a word, so it is an error with Retry.
+    private func check(_ page: MessagePage, goesOn: Bool) throws(APIError) {
+        if isFull(page), !goesOn { throw .decoding("a full page of messages, \(page.dropped) dropped, moves no cursor") }
     }
 
     private func endpoint(_ cursor: MessageCursor) -> Endpoint {

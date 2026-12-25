@@ -407,6 +407,81 @@ struct ChatThreadModelTests {
         #expect(Set(asked).count == asked.count, "a page was asked for twice: \(asked)")
     }
 
+    /// Answers with `ids` by the server's rules, each with its own date. The ones in `broken` have a date that does not decode.
+    private func serve(_ ids: ClosedRange<Int>, broken: ClosedRange<Int>? = nil, date: @escaping @Sendable (Int) -> String) {
+        server.respond { request in
+            guard request.path == Self.messagesPath else { return .json(#"{"detail": "Not Found"}"#, status: 404) }
+            let query = request.query
+            var page = Array(ids.reversed())
+            if let after = query["after_id"].flatMap({ Int($0) }) {
+                page = page.filter { $0 > after }.suffix(50)
+            } else if let id = query["before_id"].flatMap({ Int($0) }) {
+                page.removeAll { other in
+                    guard let bound = query["before_date"].flatMap(ArchiveDate.parse), let own = ArchiveDate.parse(date(other)) else { return other >= id }
+                    return (own, other) >= (bound, id)
+                }
+            }
+            let rows = page.prefix(50).map { #"{"id": \#($0), "date": "\#(broken?.contains($0) == true ? "?" : date($0))"}"# }
+            return .json("[\(rows.joined(separator: ","))]")
+        }
+    }
+
+    private nonisolated static func minute(_ id: Int) -> String { String(format: "2026-10-01T%02d:%02d:00Z", id / 60, id % 60) }
+
+    @Test("Messages of the same fraction of a second go on over the end of a page")
+    func fractionOfASecond() async throws {
+        serve(1...51) { _ in "2026-10-01T12:00:00.500000Z" }
+        let model = model()
+        await model.open()
+        await model.loadOlder()
+        #expect(model.window.messages.map(\.id) == Array(1...51))
+        #expect(server.requests(to: Self.messagesPath).last?.query["before_date"] == "2026-10-01T12:00:00.500000Z")
+    }
+
+    @Test("A full page that does not decode is an error, and Retry goes on once it does", arguments: [ChatThreadModel.Direction.first, .older, .newer])
+    func fullPageThatDoesNotDecode(_ direction: ChatThreadModel.Direction) async throws {
+        let ids = 1...151
+        let broken = switch direction {
+        case .first: 102...151
+        case .older: 52...101
+        case .newer: 51...100
+        }
+        serve(ids, broken: broken, date: Self.minute)
+        let model = model(anchor: direction == .newer ? 50 : nil)
+        await model.open()
+        if direction == .older { await model.loadOlder() }
+        if direction == .newer { await model.loadNewer() }
+        guard case .decoding = model.error else {
+            Issue.record("no error: \(String(describing: model.error)), \(model.window.messages.count) messages")
+            return
+        }
+        #expect(model.loaded == (direction != .first))
+        #expect(model.olderFailed == (direction == .older))
+
+        serve(ids, date: Self.minute)
+        await model.retry()
+        #expect(model.error == nil)
+        #expect(model.window.messages.count == (direction == .first ? 50 : 100))
+    }
+
+    @Test("A hit that is gone, with nothing before it, opens the newest page")
+    func hitThatIsGone() async {
+        serve(6...8, date: Self.minute)
+        let model = model(anchor: 5)
+        await model.open()
+        #expect(model.window.messages.map(\.id) == [6, 7, 8])
+        #expect(!model.window.hasNewer && !model.window.hasOlder)
+        #expect(server.requests(to: Self.messagesPath).map(\.query) == [["limit": "50", "before_id": "6"], ["limit": "50"]])
+    }
+
+    @Test("The largest id there is opens the newest page")
+    func largestID() async {
+        serve(6...8, date: Self.minute)
+        let model = model(anchor: .max)
+        await model.open()
+        #expect(model.window.messages.map(\.id) == [6, 7, 8])
+    }
+
     @Test("Jump to latest leaves the anchor for the newest page")
     func jumpToLatest() async throws {
         server.respond(Self.archive)
