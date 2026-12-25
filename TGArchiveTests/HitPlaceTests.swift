@@ -227,7 +227,7 @@ struct HitPlaceTests {
         let (screen, server) = try open(forum) { Self.slow($0, 1.5) }
         #expect(await screen.wait { frame(forum.hit, in: $0) != nil })
         let trace = Trace()
-        // The first placement takes 1.2 s. The page of newer ids is asked for after it.
+        // The first placement takes 2 s at most. The page of newer ids is asked for after it.
         for _ in 0..<16 {
             trace.note(frame(forum.hit, in: screen))
             try await Task.sleep(for: .milliseconds(100))

@@ -18,6 +18,10 @@ struct ChatView: View {
     @State private var settled = false
     /// Counts the scrolls of the first placement. Each count makes SwiftUI lay the thread out again and report it.
     @State private var placement = 0
+    /// When the reader sees the thread at the latest, from the moment its first page is in.
+    @State private var opensBy: ContinuousClock.Instant?
+    /// The page after a search hit, from its request until its answer. The thread can open before it comes.
+    @State private var following: Task<Void, Never>?
     /// The messages last seen on screen, so a change of size can bring them back.
     @State private var visibleIDs: [Int] = []
     /// The messages on screen right now, empty while the lazy stack draws none.
@@ -128,15 +132,17 @@ struct ChatView: View {
             // If the keyboard changes the pane size as the detail opens, the replacement scroll view
             // needs its own initial placement. The task also restarts when a thread reappears.
             guard !settled, let initialPlacementID, !Task.isCancelled else { return }
+            let opensBy = opensBy ?? .now + Self.opensWithin
+            self.opensBy = opensBy
             // The first offset goes by the heights that the lazy stack guesses, so place the first page explicitly.
             if let anchor = model.anchor, model.window.messages.contains(where: { $0.id == anchor }) {
                 // The first page ends at the hit. With nothing under it the hit could only rest at the bottom
-                // edge, under the Jump to Latest button, so the page after it comes first.
-                if model.window.messages.last?.id == anchor { await loadNewer() }
+                // edge, under the Jump to Latest button, so the page after it comes first, if it comes soon.
+                if model.window.messages.last?.id == anchor { await waitForFollowing(until: opensBy - Self.placesWithin) }
                 if Task.isCancelled { return }
-                await placeUnseen(anchor) { scroll(to: anchor, pass: $0) }
+                await placeUnseen(anchor, until: opensBy) { scroll(to: anchor, pass: $0) }
             } else if let newest = model.window.messages.last?.id {
-                await placeUnseen(newest) { _ in scroller?.scrollTo(rowID(of: newest) ?? newest, anchor: .bottom) }
+                await placeUnseen(newest, until: opensBy) { _ in scroller?.scrollTo(rowID(of: newest) ?? newest, anchor: .bottom) }
             }
             guard !Task.isCancelled, layout.scrollViewID == initialPlacementID else { return }
             settled = true
@@ -146,6 +152,10 @@ struct ChatView: View {
         .onDisappear {
             jump?.cancel()
             jump = nil
+            following?.cancel()
+            following = nil
+            // Coming back to a thread that has not opened starts the time again.
+            opensBy = nil
         }
         .onChange(of: model.isUnavailable) { _, gone in
             if gone { availability?.chatWentAway() }
@@ -185,10 +195,13 @@ struct ChatView: View {
                         // The lazy stack let go of it, so where it was says nothing any more.
                         .onDisappear { pin.measure(row.last.id, at: nil, layout: layoutID) }
                 }
-                if model.window.hasNewer && settled {
+                // There from the start: coming in only once the thread shows, it could move a hit that stands on it.
+                if model.window.hasNewer {
                     pageSpinner
                         // By the highest id, which every page raises. The last message can stay the last.
-                        .task(id: model.window.newerCursor) { await loadNewer() }
+                        .task(id: SettledCursor(cursor: model.window.newerCursor, settled: settled)) {
+                            if settled { await loadNewer() }
+                        }
                 }
             }
             .padding(.horizontal, 8)
@@ -310,13 +323,30 @@ struct ChatView: View {
         }
     }
 
+    /// The longest that the loading state stays once the first page is in, and how much of that is for the placement. A
+    /// search hit can wait the rest of it for the page after it.
+    private static let opensWithin = Duration.seconds(2)
+    private static let placesWithin = Duration.seconds(1)
+
+    /// Asks for the page after a search hit, and waits for it until `end`. The request goes on after that, and its page
+    /// comes in under a hit that stays where the reader sees it.
+    private func waitForFollowing(until end: ContinuousClock.Instant) async {
+        if following == nil {
+            following = Task {
+                await loadNewer()
+                // One called off has left its place to the next.
+                if !Task.isCancelled { following = nil }
+            }
+        }
+        while following != nil, ContinuousClock.now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
     /// The first placement, before the reader sees the thread. It ends once the row shows and a scroll has moved nothing,
-    /// mostly within two tenths of a second. If that never comes it ends after 1.2 seconds, or after 16 scrolls on a
-    /// device that needs longer for them. A thread at rest that nobody sees is not laid out again by itself, and what it
-    /// last reported can be old. So each scroll waits for a report of its own.
-    private func placeUnseen(_ message: Int, scroll: (Int) -> Void) async {
-        let row = model.window.rows(noDownload: context.noDownload).first { $0.contains(message) }?.last.id
-        let end = ContinuousClock.now + .milliseconds(1200)
+    /// mostly within two tenths of a second. If that never comes it stops at `end`, or after 16 scrolls on a device that
+    /// needs longer for them. A thread at rest that nobody sees is not laid out again by itself, and what it last reported
+    /// can be old. So each scroll waits for a report of its own. A page that comes in meanwhile makes it start again.
+    private func placeUnseen(_ message: Int, until end: ContinuousClock.Instant, scroll: (Int) -> Void) async {
+        var count = model.window.messages.count
         var last: OlderPagePin.Row?
         var pass = 0
         while pass < 16 || ContinuousClock.now < end {
@@ -327,6 +357,13 @@ struct ChatView: View {
                 if Task.isCancelled { return }
                 if pin.look.placement == placement { break }
             }
+            guard model.window.messages.count == count else {
+                count = model.window.messages.count
+                last = nil
+                pass = 0
+                continue
+            }
+            let row = model.window.rows(noDownload: context.noDownload).first { $0.contains(message) }?.last.id
             let place = row.flatMap(pin.row)
             if pass > 1, let place, let last, place.isWhere(last), place.isOnScreen, !layout.isChanging { return }
             last = place
@@ -412,6 +449,7 @@ struct ChatView: View {
     /// never drawn and never asks. So the top asks too, when nothing else has by then.
     private func loadOlderAtTop() async {
         guard isAtTop, settled else { return }
+        while following != nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled, model.loading == nil, pin.held == nil else { return }
         await loadOlder()
@@ -508,6 +546,12 @@ final class ChatAvailability {
 private struct OlderEdge: Equatable {
     let cursor: MessageCursor?
     let hasOlder: Bool
+}
+
+/// What the spinner below asks for, once the thread stands where it opens.
+private struct SettledCursor: Equatable {
+    let cursor: MessageCursor?
+    let settled: Bool
 }
 
 private struct ScrollViewIdentity: Hashable {
