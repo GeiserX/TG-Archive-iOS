@@ -77,7 +77,7 @@ struct ChatView: View {
                 }
                 // A tap on the status bar scrolls without a phase, so the offset tells too.
                 .onScrollGeometryChange(for: OlderPagePin.Look.self) { [placement] geometry in
-                    OlderPagePin.Look(placement: placement, offset: geometry.contentOffset.y)
+                    OlderPagePin.Look(placement: placement, geometry)
                 } action: { old, new in
                     pin.look = new
                     if new.offset != old.offset { pin.moved() }
@@ -140,9 +140,9 @@ struct ChatView: View {
                 // edge, under the Jump to Latest button, so the page after it comes first, if it comes soon.
                 if model.window.messages.last?.id == anchor { await waitForFollowing(until: opensBy.time - Self.placesWithin) }
                 if Task.isCancelled { return }
-                await placeUnseen(anchor, until: opensBy) { scroll(to: anchor, pass: $0) }
+                await placeUnseen(anchor, at: share(of: anchor), until: opensBy) { scroll(to: anchor, pass: $0) }
             } else if let newest = model.window.messages.last?.id {
-                await placeUnseen(newest, until: opensBy) { _ in scroller?.scrollTo(rowID(of: newest) ?? newest, anchor: .bottom) }
+                await placeUnseen(newest, at: 1, until: opensBy) { _ in scroller?.scrollTo(rowID(of: newest) ?? newest, anchor: .bottom) }
             }
             guard !Task.isCancelled, layout.scrollViewID == initialPlacementID else { return }
             settled = true
@@ -213,6 +213,7 @@ struct ChatView: View {
             // On an iPad the bubbles keep to a centred column, so the two sides of a chat stay near each other.
             .frame(maxWidth: DeviceLayout.isPad ? ReadableWidth.thread : nil)
             .frame(maxWidth: .infinity)
+            .id(ThreadContentID())
         }
         // Also a new one with the first page: the first offset of an empty one is its top, far from where a thread opens.
         .id(ScrollViewIdentity(layout: layout.scrollViewID, isLoaded: model.loaded))
@@ -322,10 +323,15 @@ struct ChatView: View {
 
     private func scroll(to id: Int, pass: Int) {
         if pass > 0, let part = model.window.albumPart(of: id, noDownload: context.noDownload) {
-            scroller?.scrollTo(part, anchor: part == .caption(id) ? UnitPoint(x: 0.5, y: 0.75) : .center)
+            scroller?.scrollTo(part, anchor: UnitPoint(x: 0.5, y: share(of: id)))
         } else {
             scroller?.scrollTo(rowID(of: id) ?? id, anchor: .center)
         }
+    }
+
+    /// How far down the screen a message goes.
+    private func share(of id: Int) -> CGFloat {
+        model.window.albumPart(of: id, noDownload: context.noDownload) == .caption(id) ? 0.75 : 0.5
     }
 
     /// The longest that the loading state stays once the first page is in, and how much of that is for the placement. A
@@ -351,13 +357,26 @@ struct ChatView: View {
     /// view or with a new page. A thread that nobody sees is laid out again only for a new `placement`. SwiftUI leaves out
     /// some of the reports, and a scroll can take effect some reports late. So the row rests once new reports have it at the
     /// same place for a tenth of a second, and a report that does not come says nothing.
-    private func placeUnseen(_ message: Int, until limit: OpeningLimit, scroll: (Int) -> Void) async {
+    ///
+    /// A thread at its end cannot take a row further up, nor one at its top further down. SwiftUI answers such a scroll by
+    /// going past that end by the height of the bar there, and the next page then moved the hit back. So the scroll goes to
+    /// the end itself. Without any, the thread would keep to its bottom, as its first offset does.
+    private func placeUnseen(_ message: Int, at share: CGFloat, until limit: OpeningLimit, scroll: (Int) -> Void) async {
         var count = model.window.messages.count
         var last: (place: OlderPagePin.Row, since: ContinuousClock.Instant)?
-        var (pass, still, heard) = (0, 0, placement)
+        // A report from before this placement can be about a thread without its messages, so before the first scroll it only
+        // asks for a new one.
+        var (pass, still, heard) = (-1, 0, placement)
+        let start = placement
         while pass < 3 || placement < limit.placement || ContinuousClock.now < limit.time {
+            let row = model.window.rows(noDownload: context.noDownload).first { $0.contains(message) }?.last.id
+            let isAlbum = model.window.albumPart(of: message, noDownload: context.noDownload) != nil
             placement += 1
-            scroll(pass)
+            if let row, pin.look.placement > start, let limit = pin.limit(for: row, at: share, anyPart: isAlbum) {
+                scroller?.scrollTo(ThreadContentID(), anchor: limit)
+            } else if pass >= 0 {
+                scroll(pass)
+            }
             pass += 1
             let answer = ContinuousClock.now + .milliseconds(30)
             while pin.look.placement != placement, ContinuousClock.now < answer {
@@ -370,7 +389,6 @@ struct ChatView: View {
                 pass = 0
                 continue
             }
-            let row = model.window.rows(noDownload: context.noDownload).first { $0.contains(message) }?.last.id
             guard pin.look.placement > heard, let place = row.flatMap(pin.row) else { continue }
             heard = pin.look.placement
             guard let last, place.isWhere(last.place) else {
@@ -573,6 +591,9 @@ private struct OpeningLimit {
     let placement: Int
 }
 
+/// Everything the thread scrolls, as the target for its top and its end.
+private struct ThreadContentID: Hashable {}
+
 private struct ScrollViewIdentity: Hashable {
     let layout: Int
     let isLoaded: Bool
@@ -629,6 +650,9 @@ final class OlderPagePin {
     struct Look: Equatable, Sendable {
         var placement = 0
         var offset: CGFloat = 0
+        /// It can scroll no further up, or down, or is past that already. A thread shorter than the screen can do neither.
+        var isAtTop = false
+        var isAtEnd = false
     }
 
     var look = Look()
@@ -660,6 +684,18 @@ final class OlderPagePin {
 
     func height(of message: Int) -> CGFloat? { rows[message]?.height }
 
+    /// Where the thread has to stay, because no scroll brings the row nearer to that share of the view's height: at its end
+    /// when the row is too low there, at its top when it is too high. When any part of the row can be meant, all of it has
+    /// to be.
+    func limit(for message: Int, at share: CGFloat, anyPart: Bool = false) -> UnitPoint? {
+        guard let row = rows[message] else { return nil }
+        let way = row.top + share * (row.height - row.viewHeight)
+        let highest = anyPart ? row.top - share * row.viewHeight : way
+        let lowest = anyPart ? row.top + row.height - share * row.viewHeight : way
+        if look.isAtTop, lowest < -1 { return .top }
+        return look.isAtEnd && highest > 1 ? .bottom : nil
+    }
+
     /// Some of the row is in view.
     func isOnScreen(_ message: Int) -> Bool {
         rows[message]?.isOnScreen ?? false
@@ -676,6 +712,15 @@ final class OlderPagePin {
         let first = hit.flatMap { isOnScreen($0) ? [$0] : nil } ?? []
         let drawn = (first + candidates).compactMap { rows[$0] }
         held = drawn.first { $0.free >= 20 } ?? drawn.max { $0.free < $1.free }
+    }
+}
+
+private extension OlderPagePin.Look {
+    init(placement: Int, _ geometry: ScrollGeometry) {
+        let top = -geometry.contentInsets.top
+        let end = max(top, top + geometry.contentSize.height - geometry.containerSize.height)
+        self.init(placement: placement, offset: geometry.contentOffset.y,
+                  isAtTop: geometry.contentOffset.y < top + 1, isAtEnd: geometry.contentOffset.y > end - 1)
     }
 }
 

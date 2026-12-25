@@ -104,6 +104,29 @@ struct OlderPagePinTests {
         #expect(pin.held?.message == 2)
     }
 
+    @Test("At its end a thread takes no row further up, and at its top none further down")
+    func limit() {
+        let pin = OlderPagePin()
+        pin.look = .init(isAtTop: true, isAtEnd: true)
+        #expect(pin.limit(for: 1, at: 0.5) == nil, "a row that is not drawn")
+        // Its middle is at 130, 350 and 570 of 700. In the second case it is in its place already.
+        for (top, atTop, atEnd) in [(CGFloat(80), UnitPoint?.some(.top), UnitPoint?.none), (300, nil, nil), (520, nil, .bottom)] {
+            pin.measure(1, at: row(1, top: top), layout: 0)
+            pin.look = .init()
+            #expect(pin.limit(for: 1, at: 0.5) == nil, "between its top and its end, with the row at \(top)")
+            pin.look = .init(isAtTop: true)
+            #expect(pin.limit(for: 1, at: 0.5) == atTop, "at its top, with the row at \(top)")
+            pin.look = .init(isAtEnd: true)
+            #expect(pin.limit(for: 1, at: 0.5) == atEnd, "at its end, with the row at \(top)")
+        }
+        // A part of an album can be anywhere in the row, so all of the row has to be past the place.
+        pin.measure(1, at: row(1, top: 320), layout: 0)
+        #expect(pin.limit(for: 1, at: 0.5) == .bottom)
+        #expect(pin.limit(for: 1, at: 0.5, anyPart: true) == nil)
+        pin.measure(1, at: row(1, top: 360), layout: 0)
+        #expect(pin.limit(for: 1, at: 0.5, anyPart: true) == .bottom)
+    }
+
     @Test("A row is on screen while some of it is in view")
     func isOnScreen() {
         let pin = OlderPagePin()

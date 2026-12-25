@@ -140,6 +140,9 @@ struct ThreadOpeningTests {
         case .hit: #expect(abs(frame.midY - view.midY) < 40, "the hit is at \(frame.midY), not in the middle of \(view)")
         case .short: #expect(view.contains(frame))
         }
+        let insets = scroll.adjustedContentInset
+        let end = max(-insets.top, scroll.contentSize.height + insets.bottom - scroll.bounds.height)
+        #expect((-insets.top - 1...end + 1).contains(scroll.contentOffset.y), "\(scroll.contentOffset.y) is past the thread's top or end, \(end)")
         let older = server.requests(to: "/api/chats/r/messages").filter { $0.query["before_id"] != nil }.count
         #expect(older == (opening == .hit ? 1 : 0), "opening asked for a page above that nobody scrolled to")
 
