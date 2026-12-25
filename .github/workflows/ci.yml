@@ -28,10 +28,12 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 120
     # The test-count floor; raise it when a change adds tests. scripts/mini-test.sh reads it by name.
-    # 394 = 377 unit tests plus 17 iPhone UI tests, four of them the iPhone-only sign-in rotation tests.
+    # 396 = 379 unit tests plus 17 iPhone UI tests, four of them the iPhone-only sign-in rotation tests. The four
+    # unit tests against the demo have a floor of their own, so that others cannot make up for them.
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      MIN_TESTS_IPHONE: 394
+      MIN_TESTS_IPHONE: 396
+      MIN_TESTS_LIVE: 4
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,6 +109,10 @@ jobs:
             -parallel-testing-enabled NO \
             | tee build/test-live.log \
             | grep -E "error:|Test .*(passed|failed) after|\*\* TEST"
+
+      - name: Gate on the live tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/gate-test-results.sh "$MIN_TESTS_LIVE" build/results-live.xcresult
 
       # Without the demo's address: a live test that is not left out here is skipped, and the gate fails on that.
       - name: Run the unit tests
