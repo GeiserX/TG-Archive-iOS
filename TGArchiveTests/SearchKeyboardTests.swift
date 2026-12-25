@@ -8,8 +8,6 @@ import UIKit
 struct SearchKeyboardTests {
     @Test("Opening a hit closes the keyboard for good; the word and the results stay")
     func openingAHit() async throws {
-        // An iPad opens the chat beside the list, with no way back to test.
-        guard !DeviceLayout.isPad else { return }
         let server = MockServer { request in
             request.path == "/api/search/messages"
                 ? .json(#"""
@@ -30,6 +28,14 @@ struct SearchKeyboardTests {
         #expect(field.isFirstResponder)
 
         #expect(try #require(screen.element { $0.contains("Hikers") }).accessibilityActivate())
+        if DeviceLayout.isPad {
+            // The chat opens beside the results, which stay. iOS can give the field its focus back a moment later.
+            try await Task.sleep(for: .seconds(2))
+            #expect(!field.isFirstResponder, "the keyboard stays over the chat")
+            #expect(field.text == "oak")
+            #expect(screen.element { $0.contains("Hikers") } != nil)
+            return
+        }
         func stack(_ controller: UIViewController?) -> UINavigationController? {
             controller.flatMap { ($0 as? UINavigationController) ?? $0.children.lazy.compactMap(stack).first }
         }

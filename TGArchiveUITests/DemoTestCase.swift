@@ -179,7 +179,7 @@ class DemoTestCase: XCTestCase {
         field.typeText(text)
     }
 
-    private func hasFocus(_ field: XCUIElement) -> Bool {
+    func hasFocus(_ field: XCUIElement) -> Bool {
         field.value(forKey: "hasKeyboardFocus") as? Bool ?? false
     }
 

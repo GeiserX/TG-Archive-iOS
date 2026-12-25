@@ -125,9 +125,11 @@ final class SplitLayoutTests: DemoTestCase {
 
     /// A search hit opens beside the results, at its message, and stays there when the window changes width.
     func testSearchHitOpensBesideTheResults() throws {
-        let (hit, anchor) = try openSearchHit()
+        // Without Return, which closes the keyboard by itself.
+        let (hit, anchor) = try openSearchHit(typing: "trailhead")
         XCTAssertTrue(becomesCentred(anchor),
                       "\(anchor.identifier) is not in the middle of the thread: \(placement(of: anchor))")
+        XCTAssertFalse(hasFocus(app.searchFields.firstMatch), "the keyboard stays open over the chat")
         XCTAssertTrue(hit.isHittable, "the results left the screen when the hit opened")
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             rotate(to: orientation)
@@ -234,14 +236,14 @@ final class SplitLayoutTests: DemoTestCase {
 
     /// Searches the demo for "trailhead" and opens the first hit beside the results. Returns the hit's row and its
     /// message in the thread.
-    private func openSearchHit() throws -> (hit: XCUIElement, message: XCUIElement) {
+    private func openSearchHit(typing text: String = "trailhead\n") throws -> (hit: XCUIElement, message: XCUIElement) {
         startDemo()
         tab(1).tap()
         XCTAssertTrue(element("search.detail.empty").waitForExistence(timeout: 10), "no empty detail beside search")
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
-        field.typeText("trailhead\n")
+        field.typeText(text)
         let hit = elements(prefixed: "search.row.").firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 10), "the demo search found nothing")
         // search.row.<chat ref>.<message id>; a ref never holds a dot.
