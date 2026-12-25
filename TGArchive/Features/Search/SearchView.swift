@@ -23,6 +23,7 @@ struct SearchView: View {
 struct SearchScreen: View {
     let session: Session
     @Environment(SessionStore.self) private var store: SessionStore?
+    @Environment(\.knownChats) private var knownChats
     @State private var model: SearchModel
     @State private var text = ""
 
@@ -68,6 +69,7 @@ struct SearchScreen: View {
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text("search.prompt"))
         .autocorrectionDisabled()
+        .onChange(of: model.results) { _, hits in knownChats?.add(hits) }
         .errorBanner(model.indexed ? nil : String(localized: "search.notIndexed"))
         .task(id: text) {
             model.sessionEnded = { [weak store] client in await store?.sessionEnded(client) }

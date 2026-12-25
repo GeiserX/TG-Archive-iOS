@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import Testing
 @testable import TGArchive
 
@@ -184,6 +184,44 @@ struct ChatHeaderTests {
                      #"{"ref": "c", "type": "channel", "title": "C", "participants_count": 0}"#] {
             #expect(try ChatHeader.subtitle(of: Self.chat(json), isTopic: false) == nil)
         }
+    }
+
+    @MainActor
+    @Test("The list's name, picture and size stand over a chat that does not load")
+    func beforeTheChatLoads() async throws {
+        let server = MockServer { request in
+            switch request.path {
+            case "/api/chats": .json(#"{"chats": [{"ref": "g", "type": "group", "title": "Hikers", "participants_count": 12}], "has_more": false}"#)
+            case "/api/chats/g", "/api/chats/g/messages": .init(failure: .cannotConnectToHost)
+            default: .init(status: 404)
+            }
+        }
+        let client = APIClient(server: server.address, cookie: nil, configuration: MockServer.configuration(), cache: MockServer.cache())
+        let session = Session(stored: StoredSession(server: server.address, cookie: nil, cookieExpires: nil, username: nil,
+                                                    role: .anonymous, noDownload: false), client: client)
+        let screen = try HostedScreen(ChatListView(session: session)
+            .environment(FakeArchive.store(vault: MemoryVault())).environment(\.knownChats, KnownChats()))
+        #expect(await screen.wait { $0.element { $0.contains("Hikers") } != nil })
+        #expect(try #require(screen.element { $0.contains("Hikers") }).accessibilityActivate())
+        #expect(await screen.wait { $0.element(APIError.transport(.cannotConnectToHost).message) != nil }, "the thread did not fail")
+        let size = String(AttributedString(localized: "chat.members \(12)").characters)
+        #expect(await screen.wait { $0.element { $0.contains("Hikers") && $0.contains(size) } != nil })
+    }
+
+    @Test("A search hit gives a chat its header, and never replaces what a list row said")
+    @MainActor
+    func knownChats() throws {
+        let page = try ArchiveDecoder.decode(SearchPage.self, from: Data(#"""
+            {"has_more": false, "indexed": true, "results": [{"id": 1, "date": "2026-02-01T10:00:00Z",
+             "chat": {"ref": "g", "type": "group", "title": "Hikers", "avatar_url": "/media/avatar/g"}}]}
+            """#.utf8))
+        let known = KnownChats()
+        known.add(page.results)
+        #expect(known["g"]?.displayTitle == "Hikers" && known["g"]?.avatarURL != nil && known["g"]?.participantsCount == nil)
+        known.add([try Self.chat(#"{"ref": "g", "type": "group", "title": "Hikers", "participants_count": 12}"#)])
+        known.add(page.results)
+        #expect(known["g"]?.participantsCount == 12)
+        #expect(known["other"] == nil)
     }
 
     @Test("A channel counts subscribers, a group members, and one is not two")

@@ -9,6 +9,7 @@ struct ChatView: View {
     @Environment(SessionStore.self) private var store: SessionStore?
     @Environment(ChatAvailability.self) private var availability: ChatAvailability?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.knownChats) private var knownChats
     /// Set on an iPad, where the chat sits beside the list and `dismiss` would not close it.
     @Environment(\.closeChat) private var closeChat
     @State private var model: ChatThreadModel
@@ -92,7 +93,7 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                ChatHeader(title: navigationTitle, chat: model.chat, ref: model.ref,
+                ChatHeader(title: navigationTitle, chat: chat, ref: model.ref,
                            isTopic: model.topicID != nil)
             }
         }
@@ -183,8 +184,10 @@ struct ChatView: View {
         return visibleIDs.isEmpty ? nil : visibleIDs[visibleIDs.count / 2]
     }
 
+    private var chat: Chat? { model.chat ?? knownChats?[model.ref] }
+
     private var navigationTitle: String {
-        title ?? model.chat?.displayTitle ?? ""
+        title ?? chat?.displayTitle ?? ""
     }
 
     /// The row that shows a message: its own, or its album's. A page loaded above can give an album an earlier

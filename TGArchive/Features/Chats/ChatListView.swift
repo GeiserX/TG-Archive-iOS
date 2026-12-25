@@ -45,6 +45,7 @@ struct ChatListScreen: View {
     let archived: Bool
     @Environment(SessionStore.self) private var store: SessionStore?
     @Environment(ChatAvailability.self) private var availability: ChatAvailability?
+    @Environment(\.knownChats) private var knownChats
     @State private var model: ChatListModel
     /// The last `ChatAvailability.generation` this screen acted on.
     @State private var seenGeneration: Int?
@@ -99,6 +100,7 @@ struct ChatListScreen: View {
             }
         }
         .refreshable { await model.refresh() }
+        .onChange(of: model.chats) { _, chats in knownChats?.add(chats) }
         .task(id: query) {
             model.sessionEnded = { [weak store] client in await store?.sessionEnded(client) }
             // Typing waits for a pause; the first load and a folder change do not.

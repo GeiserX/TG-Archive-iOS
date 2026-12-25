@@ -39,6 +39,15 @@ struct Chat: Decodable, Hashable, Sendable, Identifiable {
     }
 }
 
+extension Chat {
+    /// What a search hit says of its chat.
+    init(_ hit: SearchChat) {
+        self.init(ref: hit.ref, type: hit.type, title: hit.title, firstName: hit.firstName, lastName: hit.lastName,
+                  username: hit.username, isForum: hit.isForum, isArchived: false, accounts: nil, participantsCount: nil,
+                  avatarURL: hit.avatarURL, accountDeletedAt: hit.accountDeletedAt, preview: nil)
+    }
+}
+
 /// The chat's newest message not deleted in Telegram, for the list's second line.
 struct ChatPreview: Decodable, Hashable, Sendable {
     let messageID: Int

@@ -3,7 +3,7 @@ import SwiftUI
 /// The chat's header in the navigation bar: its avatar, its title and, when the archive knows one, a second line.
 struct ChatHeader: View {
     let title: String
-    /// Nil until the thread's first page is in.
+    /// The thread's own answer, or what the list had. Nil when neither is there.
     let chat: Chat?
     let ref: String
     /// One topic of a forum: the title is the topic's, and the second line names the forum.
