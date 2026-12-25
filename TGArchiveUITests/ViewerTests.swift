@@ -9,7 +9,7 @@ final class ViewerTests: DemoTestCase {
 
         let rows = elements(prefixed: "chat.row.")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20))
-        let chats = identifiers(prefixed: "chat.row.")
+        let chats = try identifiers(prefixed: "chat.row.")
         XCTAssertEqual(chats.count, 3, "the demo's family viewer sees three chats: \(chats)")
         // The oldest message of each chat in the demo generator. Weekend Hikers (76 messages) and Juniper (51)
         // hold more than one 50-message page, so reaching these ids proves older pages load.

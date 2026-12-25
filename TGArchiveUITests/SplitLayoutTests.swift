@@ -76,17 +76,17 @@ final class SplitLayoutTests: DemoTestCase {
     func testOpeningAnotherChatReplacesTheDetail() throws {
         startDemo()
         openChat(titled: "Juniper")
-        let juniper = Set(identifiers(prefixed: "message."))
+        let juniper = Set(try identifiers(prefixed: "message."))
         XCTAssertFalse(juniper.isEmpty)
 
         openChat(titled: "Weekend Hikers")
         XCTAssertTrue(app.navigationBars["Weekend Hikers"].waitForExistence(timeout: 10), "the detail kept its title")
         // The demo's chats have message ids of their own, so a message of both would be the old chat's.
         let deadline = Date().addingTimeInterval(10)
-        var shown = Set(identifiers(prefixed: "message."))
+        var shown = Set(try identifiers(prefixed: "message."))
         while (shown.isEmpty || !shown.isDisjoint(with: juniper)) && Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-            shown = Set(identifiers(prefixed: "message."))
+            shown = Set(try identifiers(prefixed: "message."))
         }
         XCTAssertFalse(shown.isEmpty, "Weekend Hikers shows no message")
         XCTAssertTrue(shown.isDisjoint(with: juniper), "the detail still shows Juniper's messages")

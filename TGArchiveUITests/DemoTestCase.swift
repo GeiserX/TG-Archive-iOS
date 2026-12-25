@@ -103,12 +103,14 @@ class DemoTestCase: XCTestCase {
         return nil
     }
 
-    /// The ids of the elements whose identifier starts with `prefix`, in screen order, without repeats.
-    func identifiers(prefixed prefix: String) -> [String] {
+    /// The ids of the elements whose identifier starts with `prefix`, in screen order, without repeats. All from one
+    /// look at the app: a list lets go of rows off screen, and asking for each one in turn fails for one that left.
+    func identifiers(prefixed prefix: String) throws -> [String] {
+        func all(in element: any XCUIElementSnapshot) -> [String] {
+            [element.identifier] + element.children.flatMap(all)
+        }
         var seen = Set<String>()
-        return elements(prefixed: prefix).allElementsBoundByIndex
-            .map { $0.identifier }
-            .filter { seen.insert($0).inserted }
+        return all(in: try app.snapshot()).filter { $0.hasPrefix(prefix) && seen.insert($0).inserted }
     }
 
     // MARK: Session
