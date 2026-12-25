@@ -37,6 +37,22 @@ final class ChatScreenTests: DemoTestCase {
         XCTAssertEqual(row.frame.minY, before.minY, accuracy: 2, "the list moved while another tab was open")
     }
 
+    func testATapAnywhereOnAVoiceRowPlaysIt() throws {
+        startDemo()
+        openChat(titled: "Weekend Hikers")
+        // A chat row beside it on an iPad can say it too, after the chat's name.
+        let voice = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Voice message'")).firstMatch
+        for _ in 0..<8 where !(voice.exists && voice.isHittable) { app.swipeDown() }
+        XCTAssertTrue(voice.isHittable, "no voice message on screen")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        let atRest = voice.screenshot().pngRepresentation
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(voice.screenshot().pngRepresentation, atRest, "the row changes by itself, so a change proves nothing")
+        voice.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertNotEqual(voice.screenshot().pngRepresentation, atRest, "a tap beside the round button does nothing")
+    }
+
     func testTheHeaderNamesTheChatAndItsSize() throws {
         startDemo()
         openChat(titled: "Weekend Hikers")

@@ -54,6 +54,9 @@ struct VoiceCell: View {
                     CellLastLine(footer: hasLinesBelow ? nil : footer) { length }
                 }
             }
+            // The whole row plays, as it says it does. The button keeps its own tap, and what is under the row its own.
+            .contentShape(Rectangle())
+            .onTapGesture { if reason == nil { toggle() } }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(accessibilityText)
             if let reason {
