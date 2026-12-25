@@ -5,6 +5,8 @@ struct ChatListView: View {
     let session: Session
     @State private var availability = ChatAvailability()
     @State private var navigation = ChatNavigation()
+    /// The iPhone's stack: Archived, a forum's topics, the open chat.
+    @State private var path: [Route] = []
 
     var body: some View {
         Group {
@@ -13,10 +15,11 @@ struct ChatListView: View {
                     ChatListScreen(session: session, archived: false)
                 }
             } else {
-                NavigationStack {
+                NavigationStack(path: $path) {
                     ChatListScreen(session: session, archived: false)
                         .chatRoutes(session: session)
                 }
+                .environment(\.stackDepth, path.count)
             }
         }
         .environment(availability)
@@ -46,6 +49,7 @@ struct ChatListScreen: View {
     @Environment(SessionStore.self) private var store: SessionStore?
     @Environment(ChatAvailability.self) private var availability: ChatAvailability?
     @Environment(\.knownChats) private var knownChats
+    @Environment(\.stackDepth) private var stackDepth
     @State private var model: ChatListModel
     /// The last `ChatAvailability.generation` this screen acted on.
     @State private var seenGeneration: Int?
@@ -96,6 +100,10 @@ struct ChatListScreen: View {
         .navigationTitle(archived ? Text("chats.archived.title") : Text("chats.title"))
         .searchable(text: $search, prompt: Text("chats.search.prompt"))
         .searchFocused($isTyping)
+        // Or the keyboard would come back over the list with the way back.
+        .onChange(of: stackDepth) { before, depth in
+            if depth > before { isTyping = false }
+        }
         .toolbar {
             if !archived && !model.folders.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { folderMenu }
