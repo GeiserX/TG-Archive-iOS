@@ -147,6 +147,8 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(becomesCentred(secondMessage),
                       "\(secondMessage.identifier) is not in the middle of the thread: \(placement(of: secondMessage))")
         assertKeyboardClosed(after: second)
+        XCTAssertTrue(second.isSelected, "the open hit's row is not marked as selected")
+        XCTAssertFalse(hit.isSelected, "the first hit's row is still marked as selected")
 
         let anchor = try open(hit)
         XCTAssertTrue(becomesCentred(anchor),
@@ -196,9 +198,7 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "the forum did not open in the sidebar")
         try XCTUnwrap(bar.buttons.allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX }, "no Back button").tap()
         XCTAssertTrue(field.waitForExistence(timeout: 10), "Back did not return to the list")
-        // iOS can give the field its focus back a moment after the list.
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        let isBack = searchHasFocus
+        let isBack = searchGetsFocus()
         XCTAssertFalse(isBack, "the keyboard came back over the list. Focus in the search field, "
             + (focusTrace + ["after going back: \(isBack)"]).joined(separator: ", "))
         XCTAssertEqual(rows.count, 2, "the list lost its filter after the forum")
@@ -313,6 +313,8 @@ final class SplitLayoutTests: DemoTestCase {
         field.typeText(text)
         let hit = elements(prefixed: "search.row.").firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 10), "the demo search found nothing")
+        // Return closes the keyboard by itself.
+        if !text.hasSuffix("\n") { XCTAssertTrue(hasFocus(field), "the search field has no keyboard to close") }
         return (hit, try open(hit))
     }
 
@@ -345,10 +347,21 @@ final class SplitLayoutTests: DemoTestCase {
     /// true means that iOS gave the focus back. True all along means that nothing closed it, or that the focus was back
     /// before the first look. A row that is not selected means that the app did not take the tap as a chat that opened.
     private func assertKeyboardClosed(after row: XCUIElement, line: UInt = #line) {
-        let isOpen = searchHasFocus
-        XCTAssertFalse(isOpen, "the keyboard stays open over the chat. Focus in the search field, "
+        let isOpen = searchGetsFocus()
+        XCTAssertTrue(app.searchFields.firstMatch.exists, "the search field is gone", line: line)
+        XCTAssertFalse(isOpen, "the keyboard is open over the chat. Focus in the search field, "
             + (focusTrace + ["at the check: \(isOpen)", "row selected: \(row.isSelected)"]).joined(separator: ", "),
             line: line)
+    }
+
+    /// Whether the field has the keyboard now or gets it in the next 1.5 seconds: iOS can give the focus back late.
+    private func searchGetsFocus() -> Bool {
+        let deadline = Date().addingTimeInterval(1.5)
+        repeat {
+            if searchHasFocus { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        } while Date() < deadline
+        return searchHasFocus
     }
 
     private func chatRow(_ title: String) -> XCUIElement {
@@ -356,21 +369,20 @@ final class SplitLayoutTests: DemoTestCase {
     }
 
     /// The thread places its message again once the rows rewrap, so give it a moment. Centred means fully on
-    /// screen with its middle in the middle half of the thread, clear of the edges and the Jump to Latest button.
+    /// screen with its middle in the middle half of the thread, clear of the edges and the Jump to Latest button, and
+    /// at rest there: in the same place at two looks in a row.
     private func becomesCentred(_ message: XCUIElement, timeout: TimeInterval = 10) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
+        var last: CGRect?
         repeat {
-            if isCentred(message) { return true }
+            let frame = message.exists ? centredFrame(of: message) : nil
+            // Asked last, and only of a message at rest in the middle: `isHittable` fails the test by itself, instead of
+            // answering false, for an element whose frame leaves nothing to tap, as while the thread still places it.
+            if let frame, frame == last, message.isHittable { return true }
+            last = frame
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         } while Date() < deadline
-        return isCentred(message)
-    }
-
-    private func isCentred(_ message: XCUIElement) -> Bool {
-        // Asked last, and only of a message at rest in the middle: `isHittable` fails the test by itself, instead of
-        // answering false, for an element whose frame leaves nothing to tap, as while the thread still places it.
-        guard message.exists, let frame = centredFrame(of: message), frame == message.frame else { return false }
-        return message.isHittable
+        return false
     }
 
     private func centredFrame(of message: XCUIElement) -> CGRect? {
