@@ -364,10 +364,10 @@ struct ChatView: View {
     private func placeUnseen(_ message: Int, at share: CGFloat, until limit: OpeningLimit, scroll: (Int) -> Void) async {
         var count = model.window.messages.count
         var last: (place: OlderPagePin.Row, since: ContinuousClock.Instant)?
-        // A report from before this placement can be about a thread without its messages, so before the first scroll it only
-        // asks for a new one.
+        // A report from before this placement can be about a thread without its messages, and one from before a new page about
+        // an end that is none any more. So before the first scroll, and the first after a page, it only asks for a new one.
         var (pass, still, heard) = (-1, 0, placement)
-        let start = placement
+        var start = placement
         while pass < 3 || placement < limit.placement || ContinuousClock.now < limit.time {
             let row = model.window.rows(noDownload: context.noDownload).first { $0.contains(message) }?.last.id
             let isAlbum = model.window.albumPart(of: message, noDownload: context.noDownload) != nil
@@ -386,7 +386,7 @@ struct ChatView: View {
             guard model.window.messages.count == count else {
                 count = model.window.messages.count
                 last = nil
-                pass = 0
+                (pass, start) = (-1, placement)
                 continue
             }
             guard pin.look.placement > heard, let place = row.flatMap(pin.row) else { continue }
