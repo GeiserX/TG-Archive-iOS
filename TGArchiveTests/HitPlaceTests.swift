@@ -206,18 +206,17 @@ struct HitPlaceTests {
         let (screen, server) = try open(forum) { _ in .init(failure: .timedOut) }
         let label = String(localized: "banner.retry")
         for _ in 0..<3 where screen.element(label) == nil { await screen.wait { $0.element(label) != nil } }
-        // The banner takes height from the thread, which is then placed again.
         try await Task.sleep(for: .seconds(2.5))
         #expect(isInView(forum.hit, in: screen))
         #expect(frame(forum.late, in: screen) == nil)
+        let before = try #require(frame(forum.hit, in: screen))
 
         server.respond { request in
             request.path == "/api/chats/r/messages" ? Self.slow(Data(forum.page(request.query).utf8), 0.3) : .init(status: 404)
         }
         let offsets = Offsets(try #require(screen.views(UIScrollView.self).first))
         #expect(try #require(screen.element(label)).accessibilityActivate())
-        // Where the hit is from the moment the page is in. Later the thread is placed again, for the banner that left, and
-        // that alone would bring the hit back.
+        // Where the hit is from the moment the page is in, by when the banner is gone.
         let old = Set((forum.first - 29...forum.hit).map { "Message \($0)." })
         let isIn = { screen.element { label in label.hasPrefix("Message ") && !old.contains { label.hasPrefix($0) } } != nil }
         #expect(await screen.wait { _ in isIn() }, "the page did not come")
@@ -232,6 +231,8 @@ struct HitPlaceTests {
         #expect(!isPushed, "the page pushed the hit; hit: \(trace); offsets: \(offsets.trace)")
         try await Task.sleep(for: .seconds(3))
         #expect(isInView(forum.hit, in: screen))
+        let after = try #require(frame(forum.hit, in: screen))
+        #expect(abs(after.maxY - before.maxY) <= 2, "the hit moved from \(before) to \(after); hit: \(trace); offsets: \(offsets.trace)")
         #expect(frame(forum.late, in: screen) != nil)
         #expect(screen.element(label) == nil)
     }

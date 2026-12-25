@@ -93,7 +93,8 @@ final class ChatThreadModel {
         retriedAt = .now
     }
 
-    /// Repeats the load that failed. The error stays until the answer. A page waits for `ready` as the first time.
+    /// Repeats the load that failed. The error stays until the answer. A page waits for `ready` as the first time, with the
+    /// error gone, so that the banner leaves before the page goes in.
     func retry(when ready: @escaping @MainActor () async -> Void = {}) async {
         guard loading == nil else { return }
         await load(failed ?? .first, when: ready)
@@ -153,7 +154,10 @@ final class ChatThreadModel {
                 var next = window
                 next.addNewer(page.messages, full: isFull(page))
                 try check(page, goesOn: next.newerCursor != cursor)
-                if window.takesAmong(page.messages) { await ready() }
+                if window.takesAmong(page.messages) {
+                    error = nil
+                    await ready()
+                }
                 guard !Task.isCancelled else { return }
                 window = next
             }

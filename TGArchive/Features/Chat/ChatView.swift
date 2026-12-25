@@ -84,6 +84,10 @@ struct ChatView: View {
                 }
                 .task(id: OlderAsk(edge: olderEdge, isHeldBack: model.error != nil, isAtTop: isAtTop)) { await loadOlderAtTop() }
                 .onAppear { scroller = proxy }
+                // The banner covers the top of the thread and moves nothing under it. Inside the measured frame, so it is
+                // no change of size, which would bring a new scroll view. Its animation is not for the messages.
+                .transaction(value: model.error?.message) { $0.animation = nil }
+                .errorBanner(model.error, retry: retry)
                 .frame(width: layout.laidOutSize?.width, height: layout.laidOutSize?.height)
                 // The frozen inner frame must fit inside the size the containing pane proposes.
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
@@ -101,7 +105,6 @@ struct ChatView: View {
         .background { Color.threadBackground.ignoresSafeArea() }
         .overlay { emptyState }
         .overlay(alignment: .bottomTrailing) { jumpButton }
-        .errorBanner(model.error, retry: retry)
         .navigationTitle(Text(verbatim: navigationTitle))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -304,7 +307,14 @@ struct ChatView: View {
             jumpToLatest()
             await jump?.value
         } else {
-            await loadNewer { await model.retry(when: $0) }
+            await loadNewer { ready in
+                await model.retry {
+                    // The error is gone by now, and the thread has more room at the top once the banner is. The place
+                    // to keep is measured after that.
+                    pin.moved()
+                    await ready()
+                }
+            }
         }
     }
 
@@ -382,7 +392,11 @@ struct ChatView: View {
     /// album grows.
     private func putBack(_ row: OlderPagePin.Row) {
         guard let id = rowID(of: row.message) else { return }
-        scroller?.scrollTo(id, anchor: row.anchor(height: pin.height(of: row.message) ?? row.height))
+        var atOnce = Transaction(animation: nil)
+        atOnce.disablesAnimations = true
+        withTransaction(atOnce) {
+            scroller?.scrollTo(id, anchor: row.anchor(height: pin.height(of: row.message) ?? row.height))
+        }
     }
 
     /// Loads the page below, after any request a replaced scroll view left running. Some of it can belong above what is
