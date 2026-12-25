@@ -74,12 +74,21 @@ struct LocationCell: View {
     private var picture: some View {
         if let picture = content.mapPicture, !context.noDownload {
             RemoteImage(endpoint: picture.original(in: context.ref),
-                        maxPixelSize: Int((MediaFrame.maxWidth * displayScale).rounded(.up))) { image in
+                        maxPixelSize: Int((MediaFrame.maxWidth * displayScale).rounded(.up)),
+                        limit: MediaLoader.largestOriginal) { image in
                 // The server's map picture is centred on the point.
                 image.resizable().scaledToFill()
                     .overlay { MapPin() }
             } placeholder: { failure in
-                if failure == nil { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { map }
+                switch failure {
+                case nil:
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .heldBack:
+                    // Apple's map would take the data that Low Data Mode saves here.
+                    Rectangle().fill(.quaternary.opacity(0.6)).overlay { MapPin() }
+                default:
+                    map
+                }
             }
         } else {
             map

@@ -30,6 +30,8 @@ final class AudioPlayback {
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var failObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var statusObserver: NSKeyValueObservation?
     @ObservationIgnored private var loading: Task<Void, Never>?
 
     @ObservationIgnored private let makePlayer: (AVPlayerItem) -> AVPlayer
@@ -91,6 +93,9 @@ final class AudioPlayback {
         timeObserver = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = nil
+        statusObserver = nil
         player?.pause()
         player = nil
         if state != .unsupported && state != .failed { state = .idle }
@@ -136,6 +141,19 @@ final class AudioPlayback {
                                                              object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.finish() }
         }
+        // A file can stop loading in the middle, or once it is played again. An item that failed never plays again, so
+        // the next tap starts with a new one.
+        failObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification,
+                                                              object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fail() }
+        }
+        statusObserver = item.observe(\.status) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            let failed = ObjectIdentifier(item)
+            Task { @MainActor in
+                if let current = self?.player?.currentItem, ObjectIdentifier(current) == failed { self?.fail() }
+            }
+        }
         state = .playing
         player.play()
     }
@@ -161,6 +179,11 @@ final class AudioPlayback {
         state = .idle
         elapsed = 0
         progress = 0
+    }
+
+    private func fail() {
+        stop()
+        state = .failed
     }
 
     private static func takeOver(_ playback: AudioPlayback) {

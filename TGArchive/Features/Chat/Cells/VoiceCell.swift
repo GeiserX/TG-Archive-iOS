@@ -108,7 +108,10 @@ struct VoiceCell: View {
 
     private var accessibilityText: Text {
         let kind = Text(LocalizedStringKey(media.type == .voice ? "preview.kind.voice" : "preview.kind.audio"))
-        let details = [playback.length(archived: media.duration), hasLinesBelow ? nil : footer?.accessibilityText]
+        let name = media.type == .audio ? AudioTitle.make(media) : nil
+        // What a tap does, at the end: the kind and the name tell the rows apart.
+        let action = reason == nil ? String(localized: playback.isActive ? "chat.pause" : "chat.play") : nil
+        let details = [name, playback.length(archived: media.duration), hasLinesBelow ? nil : footer?.accessibilityText, action]
         return details.compactMap(\.self).reduce(kind) { Text("\($0), \($1)") }
     }
 }
@@ -124,6 +127,7 @@ enum AudioTitle {
 struct TranscriptView: View {
     let media: MessageMedia
     var ground = Color.accentColor.opacity(0.1)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
 
     /// About three lines in a cell; a shorter transcript shows whole at every text size, without the toggle.
@@ -144,8 +148,9 @@ struct TranscriptView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if text.count > Self.foldedLength {
                     Button(LocalizedStringKey(expanded ? "chat.transcript.less" : "chat.transcript.more")) {
-                        withAnimation { expanded.toggle() }
+                        withAnimation(reduceMotion ? nil : .default) { expanded.toggle() }
                     }
+                    .foregroundStyle(Color.insetAccent)
                     .font(.caption.weight(.semibold))
                     .buttonStyle(.borderless)
                 }

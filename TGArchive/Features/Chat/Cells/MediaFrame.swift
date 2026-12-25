@@ -44,9 +44,10 @@ enum MediaFrame {
         return max(width, height)
     }
 
-    /// `m:ss`, or `h:mm:ss` from an hour.
+    /// `m:ss`, or `h:mm:ss` from an hour. Nil from a thousand hours, which no file has: an absurd number from a server
+    /// would not fit in an Int.
     static func duration(_ seconds: Double?) -> String? {
-        guard let seconds, seconds.isFinite, seconds >= 0 else { return nil }
+        guard let seconds, seconds >= 0, seconds < 3_600_000 else { return nil }
         let total = Int(seconds.rounded())
         let (hours, minutes, rest) = (total / 3600, total % 3600 / 60, total % 60)
         return hours > 0
