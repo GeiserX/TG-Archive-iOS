@@ -5,15 +5,17 @@ import SwiftUI
 struct SearchView: View {
     let session: Session
     @State private var navigation = ChatNavigation()
+    /// The iPhone's stack: the chat a hit opened.
+    @State private var path: [Route] = []
 
     var body: some View {
         if DeviceLayout.isPad {
             ChatSplitView(session: session, navigation: $navigation, empty: .search) {
-                SearchScreen(session: session)
+                SearchScreen(session: session, opened: navigation.chatPushes)
             }
         } else {
-            NavigationStack {
-                SearchScreen(session: session)
+            NavigationStack(path: $path) {
+                SearchScreen(session: session, opened: path.count)
                     .chatRoutes(session: session)
             }
         }
@@ -22,13 +24,17 @@ struct SearchView: View {
 
 struct SearchScreen: View {
     let session: Session
+    /// Changes when a hit opens. The keyboard closes then, or it would come back over the tabs with the list.
+    let opened: Int
     @Environment(SessionStore.self) private var store: SessionStore?
     @Environment(\.knownChats) private var knownChats
     @State private var model: SearchModel
     @State private var text = ""
+    @FocusState private var isTyping: Bool
 
-    init(session: Session) {
+    init(session: Session, opened: Int = 0) {
         self.session = session
+        self.opened = opened
         _model = State(initialValue: SearchModel(client: session.client))
     }
 
@@ -68,6 +74,8 @@ struct SearchScreen: View {
         .navigationTitle(Text("tab.search"))
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text("search.prompt"))
+        .searchFocused($isTyping)
+        .onChange(of: opened) { isTyping = false }
         .autocorrectionDisabled()
         .onChange(of: model.results) { _, hits in knownChats?.add(hits) }
         .errorBanner(model.indexed ? nil : String(localized: "search.notIndexed"))
