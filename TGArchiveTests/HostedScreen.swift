@@ -40,9 +40,10 @@ final class HostedScreen {
     func element(_ label: String) -> NSObject? { element { $0 == label } }
     func element(_ matches: (String) -> Bool) -> NSObject? { elements.first { $0.accessibilityLabel.map(matches) ?? false } }
 
+    /// Nothing inside a hidden view: a list keeps the cell of a row that left, hidden and with its old words.
     var elements: [NSObject] {
         func all(in object: NSObject, depth: Int) -> [NSObject] {
-            guard depth < 60 else { return [] }
+            guard depth < 60, (object as? UIView)?.isHidden != true else { return [] }
             var children = (object.accessibilityElements ?? []).compactMap { $0 as? NSObject }
             if let view = object as? UIView { children += view.subviews }
             return [object] + children.flatMap { all(in: $0, depth: depth + 1) }

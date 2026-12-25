@@ -14,7 +14,7 @@ struct ChatSplitView<Sidebar: View>: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: $compactColumn) {
-            NavigationStack(path: sidebarPath) {
+            NavigationStack(path: sidebarPath.closingKeyboard) {
                 sidebar()
                     .chatRoutes(session: session)
             }
@@ -27,7 +27,6 @@ struct ChatSplitView<Sidebar: View>: View {
         }
         .navigationSplitViewStyle(.balanced)
         .environment(\.selectedChat, navigation.detail)
-        .environment(\.stackDepth, navigation.sidebarPath.count)
         .environment(\.openChat) { route in
             sidebarPath.wrappedValue = navigation.sidebarPath + [route]
         }

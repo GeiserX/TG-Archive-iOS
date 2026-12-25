@@ -33,13 +33,27 @@ struct ChatNavigation: Equatable {
 extension EnvironmentValues {
     /// The chat open beside the list on an iPad, so its row shows as selected. Nil on an iPhone.
     @Entry var selectedChat: Route?
-    /// How many screens the stack of lists has over its root: the iPhone's Chats stack, or the sidebar's on an iPad. A
-    /// chat beside the list is not one of them, and its row closes the keyboard itself (`ChatRowLink`).
-    @Entry var stackDepth = 0
     /// Opens a chat beside the list without a push on the sidebar's stack. Nil on an iPhone, where a link pushes it.
     @Entry var openChat: (@MainActor (Route) -> Void)?
     /// Closes the chat in an iPad's detail column. Nil where the chat was pushed, and `dismiss` closes it.
     @Entry var closeChat: (@MainActor () -> Void)?
+}
+
+extension Binding<[Route]> {
+    /// Closes the keyboard before the stack grows. UIKit notes at the push which field has the focus and gives it back
+    /// with the screen, so the keyboard would come back over the list. Setting the focus to false once the path has
+    /// changed is too late for that.
+    @MainActor
+    var closingKeyboard: Binding<[Route]> {
+        Binding {
+            wrappedValue
+        } set: { path in
+            if path.count > wrappedValue.count {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
+            wrappedValue = path
+        }
+    }
 }
 
 extension View {

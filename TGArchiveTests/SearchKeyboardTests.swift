@@ -78,7 +78,10 @@ struct SearchKeyboardTests {
         #expect(typed.becomeFirstResponder())
         if !way.word.isEmpty {
             typed.insertText(way.word)
-            #expect(await screen.wait { _ in row(way.other) == nil && row(way.row) != nil }, "the list is not filtered")
+            let isFiltered = await screen.wait { _ in row(way.other) == nil && row(way.row) != nil }
+            // Whether SwiftUI heard of the word, or only the list kept the row.
+            let asked = server.requests(to: "/api/chats").map { $0.query["search"] ?? "" }
+            #expect(isFiltered, "the list is not filtered. Words the server was asked for: \(asked)")
         }
         // Longer than the pause before a search, so a keyboard that goes away while someone types shows here.
         try await Task.sleep(for: .milliseconds(500))
@@ -93,7 +96,7 @@ struct SearchKeyboardTests {
         try await Task.sleep(for: .seconds(1.2))
         #expect(navigation.viewControllers.count == depth)
         let shown = try #require(field(), "the list came back without its search field")
-        focus.append("after going back: \(shown.isFirstResponder)")
+        focus.append("after going back: \(shown.isFirstResponder), in \(shown === typed ? "the same" : "a new") field")
         #expect(!shown.isFirstResponder, "the keyboard came back over the list. Focus in the search field, \(focus.joined(separator: ", "))")
         #expect(shown.text ?? "" == way.word, "the search lost its word")
         #expect(row(way.row) != nil, "the row is gone")
