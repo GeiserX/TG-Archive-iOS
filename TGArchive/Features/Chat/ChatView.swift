@@ -129,6 +129,12 @@ struct ChatView: View {
             guard !Task.isCancelled, layout.scrollViewID == initialPlacementID else { return }
             settled = true
         }
+        // A chat left behind, or covered by another tab, goes nowhere. The way to the newest message is there again when
+        // the chat comes back.
+        .onDisappear {
+            jump?.cancel()
+            jump = nil
+        }
         .onChange(of: model.isUnavailable) { _, gone in
             if gone { availability?.chatWentAway() }
         }
@@ -213,15 +219,19 @@ struct ChatView: View {
         OlderEdge(first: model.window.messages.first?.id, hasOlder: model.window.hasOlder)
     }
 
-    /// The rows that can hold the thread's place while a page comes in, best first, each by its last message. A search
-    /// hit on screen that nobody scrolled away from holds it itself. Else the top rows do for a page above, and for one that can go
-    /// anywhere the rows on screen, from the middle out.
+    /// The rows that can hold the thread's place while a page comes in, best first, each by its last message: for a page
+    /// above the top rows, and for one that can go anywhere the rows on screen, from the middle out.
     private func pinCandidates(forPageAbove: Bool) -> [Int] {
         let rows = model.window.rows(noDownload: context.noDownload)
-        let hit = userScrolled ? nil : model.anchor.flatMap { anchor in rows.first { $0.contains(anchor) && pin.isOnScreen($0.last.id) } }
         let shown = rows.filter { onScreen.contains($0.id) }.map(\.last.id)
         let fromTheMiddle = shown.indices.sorted { abs($0 - shown.count / 2) < abs($1 - shown.count / 2) }.map { shown[$0] }
-        return [hit?.last.id].compactMap(\.self) + (forPageAbove ? topRows(rows) + fromTheMiddle : fromTheMiddle + topRows(rows))
+        return forPageAbove ? topRows(rows) + fromTheMiddle : fromTheMiddle + topRows(rows)
+    }
+
+    /// The row of the search hit, by its last message, until the user scrolls.
+    private var hitRow: Int? {
+        guard !userScrolled, let anchor = model.anchor else { return nil }
+        return model.window.rows(noDownload: context.noDownload).first { $0.contains(anchor) }?.last.id
     }
 
     /// The second row comes first: a page above the first one can take its day header, or give its album more photos.
@@ -326,7 +336,7 @@ struct ChatView: View {
     /// A scroll in motion ignores `scrollTo`, so the page waits for it to rest, and for a jump to end.
     private func holdPlace(forPageAbove: Bool) async {
         while !pin.isStill || jump != nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(30)) }
-        if !Task.isCancelled { pin.hold(pinCandidates(forPageAbove: forPageAbove)) }
+        if !Task.isCancelled { pin.hold(pinCandidates(forPageAbove: forPageAbove), hit: hitRow) }
     }
 
     /// Above a message much taller than the others the lazy stack can place the spinner out of reach, where it is
@@ -500,9 +510,11 @@ final class OlderPagePin {
         rows[row.message].map { abs($0.top + $0.height - row.top - row.height) < 1 } ?? false
     }
 
-    /// Holds the first of the candidates that is drawn and is not nearly as high as the view.
-    func hold(_ candidates: [Int]) {
-        let drawn = candidates.compactMap { rows[$0] }
+    /// Holds the first of the candidates that is drawn and is not nearly as high as the view. A search hit comes before
+    /// them while it is on screen. The stack can still draw it after it left, and then it says nothing about what is seen.
+    func hold(_ candidates: [Int], hit: Int? = nil) {
+        let first = hit.flatMap { isOnScreen($0) ? [$0] : nil } ?? []
+        let drawn = (first + candidates).compactMap { rows[$0] }
         held = drawn.first { $0.free >= 20 } ?? drawn.max { $0.free < $1.free }
     }
 }

@@ -72,8 +72,26 @@ struct HitPlaceTests {
         }
     }
 
-    /// The thread, opened at the forum's hit. `late` answers for the page of newer ids and the pages by date.
-    private func open(_ forum: Forum, late: @escaping @Sendable (Data) -> MockServer.Response) throws -> (HostedScreen, MockServer) {
+    /// The tabs around a thread, and which of them shows.
+    @MainActor @Observable
+    final class Tabs { var shown = 0 }
+
+    private struct Tabbed<Chat: View>: View {
+        @Bindable var tabs: Tabs
+        let chat: Chat
+
+        var body: some View {
+            TabView(selection: $tabs.shown) {
+                Tab("Chat", systemImage: "circle", value: 0) { chat }
+                Tab("Other", systemImage: "square", value: 1) { Text(verbatim: "Elsewhere") }
+            }
+        }
+    }
+
+    /// The thread, opened at the forum's hit, alone or in the first of two tabs. `late` answers for the page of newer ids
+    /// and the pages by date.
+    private func open(_ forum: Forum, in tabs: Tabs? = nil,
+                      late: @escaping @Sendable (Data) -> MockServer.Response) throws -> (HostedScreen, MockServer) {
         let server = MockServer { request in
             switch request.path {
             case "/api/chats/r/messages":
@@ -87,7 +105,8 @@ struct HitPlaceTests {
         let client = APIClient(server: server.address, cookie: nil, configuration: MockServer.configuration(), cache: MockServer.cache())
         let session = Session(stored: StoredSession(server: server.address, cookie: nil, cookieExpires: nil, username: nil,
                                                     role: .anonymous, noDownload: false), client: client)
-        let screen = try HostedScreen(NavigationStack { ChatView(session: session, ref: "r", title: "Maker Space", anchor: forum.hit) }
+        let chat = NavigationStack { ChatView(session: session, ref: "r", title: "Maker Space", anchor: forum.hit) }
+        let screen = try HostedScreen(Group { if let tabs { Tabbed(tabs: tabs, chat: chat) } else { chat } }
             .environment(FakeArchive.store(vault: MemoryVault())))
         return (screen, server)
     }
@@ -155,6 +174,7 @@ struct HitPlaceTests {
         #expect(screen.element(label) == nil)
     }
 
+    /// The stack may have let go of the hit by then. `OlderPagePinTests.hit` has the case where it still draws it.
     @Test("Once the hit is scrolled away, the message in the middle of the screen stays")
     func scrolledAway() async throws {
         let forum = Forum(first: 40, place: 19, under: 25)
@@ -199,5 +219,37 @@ struct HitPlaceTests {
         try await Task.sleep(for: .seconds(5))
         #expect(isInView(forum.newest, in: screen), "the thread left the newest message")
         #expect(screen.element(label) == nil)
+    }
+    @Test("Leaving the chat calls off a jump on its way, and the way to the newest message is there again after it")
+    func leavingDuringAJump() async throws {
+        let forum = Forum(first: 40, place: 19)
+        let tabs = Tabs()
+        let (screen, server) = try open(forum, in: tabs) { Self.slow($0, 60) }
+        let label = String(localized: "chat.jumpToLatest")
+        #expect(await screen.wait { frame(forum.hit, in: $0) != nil && $0.element(label) != nil })
+        try await Task.sleep(for: .seconds(1.6))
+        let isNewest = { @Sendable (request: MockServer.Recorded) in
+            request.path == "/api/chats/r/messages" && request.query["after_id"] == nil && request.query["before_id"] == nil
+        }
+        let answer = { @Sendable (delay: TimeInterval) -> MockServer.Handler in
+            { isNewest($0) ? Self.slow(Data(forum.page($0.query).utf8), delay) : Self.slow(Data("[]".utf8), 60) }
+        }
+        server.respond(answer(1.5))
+        #expect(try #require(screen.element(label)).accessibilityActivate())
+        #expect(await screen.wait { _ in server.requests.contains(where: isNewest) }, "the jump asked for nothing")
+        tabs.shown = 1
+        #expect(await screen.wait { $0.element("Elsewhere") != nil })
+        // Past the answer.
+        try await Task.sleep(for: .seconds(2.5))
+        tabs.shown = 0
+        #expect(await screen.wait { $0.element(label) != nil }, "the jump went on without the chat, or left no way to repeat it")
+        try await Task.sleep(for: .seconds(1))
+        #expect(frame(forum.newest, in: screen) == nil)
+
+        server.respond(answer(0))
+        #expect(try #require(screen.element(label)).accessibilityActivate())
+        #expect(await screen.wait { isInView(forum.newest, in: $0) }, "the second tap did nothing")
+        // A first jump that went on without the chat would have loaded the page, and the second tap asked for nothing.
+        #expect(server.requests.count(where: isNewest) == 2)
     }
 }

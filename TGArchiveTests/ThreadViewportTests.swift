@@ -90,6 +90,20 @@ struct OlderPagePinTests {
         #expect(!pin.isBack(row(1)))
     }
 
+    @Test("A search hit holds the place while it is on screen, not when it is only still drawn")
+    func hit() {
+        let pin = OlderPagePin()
+        pin.measure(1, at: row(1, top: 20), layout: 0)
+        pin.measure(2, at: row(2, top: 300), layout: 0)
+        pin.hold([2], hit: 1)
+        #expect(pin.held?.message == 1)
+        pin.measure(1, at: row(1, top: -140), layout: 0)
+        pin.hold([2], hit: 1)
+        #expect(pin.held?.message == 2, "a hit off the screen holds the place")
+        pin.hold([2])
+        #expect(pin.held?.message == 2)
+    }
+
     @Test("A row is on screen while some of it is in view")
     func isOnScreen() {
         let pin = OlderPagePin()
