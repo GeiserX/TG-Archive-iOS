@@ -180,10 +180,10 @@ jobs:
     name: iPad
     runs-on: xcode-27
     timeout-minutes: 120
-    # 23 = 12 shared UI tests plus 11 iPad layout tests. scripts/mini-test.sh reads it by name.
+    # 24 = 12 shared UI tests plus 12 iPad layout tests. scripts/mini-test.sh reads it by name.
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      MIN_TESTS_IPAD: 23
+      MIN_TESTS_IPAD: 24
     steps:
       - *checkout
       - *toolchain

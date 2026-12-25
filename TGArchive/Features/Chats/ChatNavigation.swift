@@ -46,6 +46,33 @@ extension View {
     }
 }
 
+/// A row that leads to `route`, in a list with a search field. Where a chat opens beside the list it is a button that
+/// closes the keyboard and opens the chat. A link would push the chat on the sidebar's stack, which takes it back at
+/// once, and iOS gives the search field its focus back when its screen returns. Any other row is a link.
+struct ChatRowLink<Label: View>: View {
+    let route: Route
+    /// The focus of the list's search field.
+    let isTyping: FocusState<Bool>.Binding
+    @ViewBuilder let label: () -> Label
+    @Environment(\.openChat) private var openChat
+
+    var body: some View {
+        if let openChat, route.isChat {
+            Button {
+                isTyping.wrappedValue = false
+                openChat(route)
+            } label: {
+                label()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            NavigationLink(value: route, label: label)
+        }
+    }
+}
+
 private struct SelectedRow: ViewModifier {
     let route: Route
     @Environment(\.selectedChat) private var selectedChat

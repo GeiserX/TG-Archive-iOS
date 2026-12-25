@@ -11,7 +11,7 @@ struct SearchView: View {
     var body: some View {
         if DeviceLayout.isPad {
             ChatSplitView(session: session, navigation: $navigation, empty: .search) {
-                SearchScreen(session: session, opened: navigation.chatPushes)
+                SearchScreen(session: session)
             }
         } else {
             NavigationStack(path: $path) {
@@ -24,11 +24,11 @@ struct SearchView: View {
 
 struct SearchScreen: View {
     let session: Session
-    /// Changes when a hit opens. The keyboard closes then, or it would come back over the tabs with the list.
+    /// Changes when a hit opens on an iPhone. The keyboard closes then, or it would come back over the tabs with the list.
+    /// On an iPad the row closes it.
     let opened: Int
     @Environment(SessionStore.self) private var store: SessionStore?
     @Environment(\.knownChats) private var knownChats
-    @Environment(\.openChat) private var openChat
     @State private var model: SearchModel
     @State private var text = ""
     @FocusState private var isTyping: Bool
@@ -47,7 +47,7 @@ struct SearchScreen: View {
                 }
             }
             ForEach(model.results, id: \.key) { hit in
-                link(to: hit.route) {
+                ChatRowLink(route: hit.route, isTyping: $isTyping) {
                     SearchRow(hit: hit, query: model.appliedQuery ?? "")
                 }
                 .selectedRow(hit.route)
@@ -83,22 +83,6 @@ struct SearchScreen: View {
         .task(id: text) {
             model.sessionEnded = { [weak store] client in await store?.sessionEnded(client) }
             await model.search(text)
-        }
-    }
-
-    /// On an iPad a link would push the chat on the sidebar's stack, which takes it back at once, and iOS gives the search
-    /// field its focus back when its screen returns, after `opened` has closed the keyboard. A button pushes nothing.
-    @ViewBuilder
-    private func link(to route: Route, @ViewBuilder label: () -> some View) -> some View {
-        if let openChat {
-            Button { openChat(route) } label: {
-                label()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        } else {
-            NavigationLink(value: route, label: label)
         }
     }
 

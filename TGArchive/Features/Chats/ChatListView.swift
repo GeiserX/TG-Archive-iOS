@@ -50,6 +50,7 @@ struct ChatListScreen: View {
     /// The last `ChatAvailability.generation` this screen acted on.
     @State private var seenGeneration: Int?
     @State private var search = ""
+    @FocusState private var isTyping: Bool
     @State private var folderID: Int?
 
     init(session: Session, archived: Bool) {
@@ -75,7 +76,7 @@ struct ChatListScreen: View {
                 .accessibilityIdentifier("chats.archived")
             }
             ForEach(model.chats) { chat in
-                NavigationLink(value: route(for: chat)) {
+                ChatRowLink(route: route(for: chat), isTyping: $isTyping) {
                     ChatRow(chat: chat)
                 }
                 .selectedRow(route(for: chat))
@@ -94,6 +95,7 @@ struct ChatListScreen: View {
         .overlay { emptyState }
         .navigationTitle(archived ? Text("chats.archived.title") : Text("chats.title"))
         .searchable(text: $search, prompt: Text("chats.search.prompt"))
+        .searchFocused($isTyping)
         .toolbar {
             if !archived && !model.folders.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { folderMenu }

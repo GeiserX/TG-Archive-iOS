@@ -42,14 +42,10 @@ struct ChatSplitView<Sidebar: View>: View {
             navigation.sidebarPath
         } set: { path in
             navigation.setSidebarPath(path)
-            if let last = path.last, Self.isChat(last) {
+            if path.last?.isChat == true {
                 compactColumn = .detail
             }
         }
-    }
-
-    private static func isChat(_ route: Route) -> Bool {
-        if case .chat = route { true } else { false }
     }
 
     @ViewBuilder
