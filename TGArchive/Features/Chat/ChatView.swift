@@ -84,10 +84,6 @@ struct ChatView: View {
                 }
                 .task(id: OlderAsk(edge: olderEdge, isHeldBack: model.error != nil, isAtTop: isAtTop)) { await loadOlderAtTop() }
                 .onAppear { scroller = proxy }
-                // The banner covers the top of the thread and moves nothing under it. Inside the measured frame, so it is
-                // no change of size, which would bring a new scroll view. Its animation is not for the messages.
-                .transaction(value: shownError?.message) { $0.animation = nil }
-                .errorBanner(shownError, retry: retry)
                 .frame(width: layout.laidOutSize?.width, height: layout.laidOutSize?.height)
                 // The frozen inner frame must fit inside the size the containing pane proposes.
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
@@ -105,6 +101,7 @@ struct ChatView: View {
         .background { Color.threadBackground.ignoresSafeArea() }
         .overlay { emptyState }
         .overlay(alignment: .bottomTrailing) { jumpButton }
+        .errorBannerOverThread(shownError, retry: retry)
         .navigationTitle(Text(verbatim: navigationTitle))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -163,10 +160,10 @@ struct ChatView: View {
         return ScrollView {
             LazyVStack(spacing: 0) {
                 if model.window.hasOlder {
-                    pageSpinner
+                    topEdge { pageSpinner }
                         .task(id: OlderAsk(edge: olderEdge, isHeldBack: model.error != nil)) { await loadOlder() }
                 } else if !rows.isEmpty {
-                    startLine
+                    topEdge { startLine }
                 }
                 ForEach(rows) { row in
                     MessageRow(row: row, context: context, showsSenders: model.showsSenders, topicID: model.topicID,
@@ -253,6 +250,14 @@ struct ChatView: View {
         return rows.drop { !$0.contains(oldest.id) }.prefix(2).reversed().map(\.last.id)
     }
 
+    /// What stands above the first message, with room for the error banner.
+    private func topEdge(@ViewBuilder _ content: () -> some View) -> some View {
+        ZStack {
+            ErrorBannerRoom()
+            content()
+        }
+    }
+
     /// Nothing older: the chat, or the topic, starts here. As high as the spinner it replaces, unless its text
     /// needs more.
     private var startLine: some View {
@@ -315,12 +320,7 @@ struct ChatView: View {
             await loadNewer { ready in
                 // A jump that failed during the wait has an error, and a Retry, of its own.
                 guard model.failed == failed else { return }
-                await model.retry {
-                    // The error is gone by now, and the thread has more room at the top once the banner is. The place
-                    // to keep is measured after that.
-                    pin.moved()
-                    await ready()
-                }
+                await model.retry(when: ready)
             }
         }
     }

@@ -191,7 +191,7 @@ struct ThreadPictureTests {
         _ = try await thread.pullUp()
         #expect(thread.asked == 1)
         try thread.tap(String(localized: "banner.retry"))
-        // The banner goes, and the thread takes its new size, before the answer comes.
+        // The banner is gone before the answer comes.
         try await Task.sleep(for: .seconds(2.3))
         let height = thread.scroll.contentSize.height
         let before = try thread.mark()

@@ -37,6 +37,84 @@ struct RetryTests {
         }
     }
 
+    @Test("Over a thread the banner moves nothing, coming or going, and VoiceOver reads it before the messages", arguments: [true, false])
+    func overAThread(atTheTop: Bool) async throws {
+        let shown = Shown()
+        let screen = try HostedScreen(Thread(shown: shown))
+        #expect(await screen.wait { $0.element { $0.hasPrefix("Row") } != nil })
+        let scroll = try #require(screen.views(UIScrollView.self).first)
+        let inset = scroll.adjustedContentInset
+        scroll.setContentOffset(CGPoint(x: 0, y: atTheTop ? -inset.top : 1000), animated: false)
+        try await Task.sleep(for: .milliseconds(300))
+        let start = scroll.contentOffset
+        shown.error = .transport(.timedOut)
+        #expect(await screen.wait { $0.element(Self.label) != nil })
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(scroll.contentOffset == start && scroll.adjustedContentInset == inset, "the banner that came moved the thread")
+        let retry = try #require(screen.element(Self.label))
+        let bar = try #require(screen.views(UINavigationBar.self).first)
+        #expect(retry.accessibilityFrame.minY >= bar.convert(bar.bounds, to: nil).maxY, "the banner is under the navigation bar")
+        let labels = screen.elements.compactMap(\.accessibilityLabel).filter { $0 == Self.label || $0.hasPrefix("Row") }
+        #expect(labels.first == Self.label, "VoiceOver reads \(labels.prefix(3))")
+        #expect(retry.accessibilityActivate())
+        #expect(await screen.wait { _ in shown.tries == 1 })
+        shown.error = nil
+        #expect(await screen.wait { $0.element(Self.label) == nil })
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(scroll.contentOffset == start && scroll.adjustedContentInset == inset, "the banner that left moved the thread")
+    }
+
+    @Test("The space at the top of a thread holds every banner that offers Retry", arguments: [DynamicTypeSize.xSmall, .large, .xxxLarge])
+    func roomForTheBanner(size: DynamicTypeSize) {
+        func height(_ view: some View, width: CGFloat) -> CGFloat {
+            UIHostingController(rootView: view.dynamicTypeSize(size)).sizeThatFits(in: CGSize(width: width, height: 5000)).height
+        }
+        let errors: [APIError] = [.transport(.notConnectedToInternet), .transport(.timedOut), .server(status: 502, detail: nil),
+                                  .serverUnavailable(detail: nil), .decoding("x")]
+        for width in [CGFloat(320), 375, 402, 440] {
+            // The thread keeps 8 points free on each side.
+            let room = height(ErrorBannerRoom(), width: width - 16)
+            for error in errors {
+                let banner = height(ErrorBanner(message: error.message, retry: {}), width: width)
+                #expect(banner <= room, "\(error) needs \(banner) of \(room) at \(width)")
+            }
+        }
+    }
+
+    @Test("At the largest text size a banner higher than the thread scrolls, so Retry stays in reach")
+    func lowThread() async throws {
+        let shown = Shown()
+        shown.error = .server(status: 502, detail: nil)
+        let screen = try HostedScreen(Thread(shown: shown).dynamicTypeSize(.accessibility5).frame(height: 250))
+        #expect(await screen.wait { $0.element(Self.label) != nil })
+        #expect(await screen.wait { $0.views(UIScrollView.self).count == 2 }, "the banner does not scroll")
+        let banner = try #require(screen.views(UIScrollView.self).last)
+        #expect(banner.contentSize.height > banner.bounds.height)
+    }
+
+    @MainActor @Observable
+    final class Shown {
+        var error: APIError?
+        var tries = 0
+    }
+
+    private struct Thread: View {
+        let shown: Shown
+
+        var body: some View {
+            NavigationStack {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(0..<100, id: \.self) { Text(verbatim: "Row \($0)").frame(maxWidth: .infinity, minHeight: 40) }
+                    }
+                }
+                .errorBannerOverThread(shown.error) { shown.tries += 1 }
+                .navigationTitle(Text(verbatim: "Thread"))
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+
     @Test("A try that fails at once still shows, and Retry comes back after it")
     func showsTheTry() async throws {
         let tries = Counter()
