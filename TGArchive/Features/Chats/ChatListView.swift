@@ -16,8 +16,8 @@ struct ChatListView: View {
                 }
             } else {
                 NavigationStack(path: $path) {
-                    ChatListScreen(session: session, archived: false)
-                        .chatRoutes(session: session)
+                    ChatListScreen(session: session, archived: false, opened: path.count)
+                        .chatRoutes(session: session, opened: path.count)
                 }
             }
         }
@@ -26,12 +26,12 @@ struct ChatListView: View {
 }
 
 extension View {
-    /// Where every `Route` leads. The Search tab's stack uses it too.
-    func chatRoutes(session: Session) -> some View {
+    /// Where every `Route` leads. The Search tab's stack uses it too. `opened` is how many screens an iPhone's stack holds.
+    func chatRoutes(session: Session, opened: Int = 0) -> some View {
         navigationDestination(for: Route.self) { route in
             switch route {
             case .archived:
-                ChatListScreen(session: session, archived: true)
+                ChatListScreen(session: session, archived: true, opened: opened)
             case let .topics(ref, title):
                 TopicListView(session: session, ref: ref, title: title)
             case let .chat(ref, title, topicID, anchor):
@@ -45,6 +45,8 @@ extension View {
 struct ChatListScreen: View {
     let session: Session
     let archived: Bool
+    /// How many screens the iPhone's stack holds.
+    let opened: Int
     @Environment(SessionStore.self) private var store: SessionStore?
     @Environment(ChatAvailability.self) private var availability: ChatAvailability?
     @Environment(\.knownChats) private var knownChats
@@ -55,9 +57,10 @@ struct ChatListScreen: View {
     @FocusState private var isTyping: Bool
     @State private var folderID: Int?
 
-    init(session: Session, archived: Bool) {
+    init(session: Session, archived: Bool, opened: Int = 0) {
         self.session = session
         self.archived = archived
+        self.opened = opened
         _model = State(initialValue: ChatListModel(client: session.client, archived: archived))
     }
 
@@ -98,6 +101,7 @@ struct ChatListScreen: View {
         .navigationTitle(archived ? Text("chats.archived.title") : Text("chats.title"))
         .searchable(text: $search, prompt: Text("chats.search.prompt"))
         .searchFocused($isTyping)
+        .closesKeyboard($isTyping, opened: opened)
         .toolbar {
             if !archived && !model.folders.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { folderMenu }

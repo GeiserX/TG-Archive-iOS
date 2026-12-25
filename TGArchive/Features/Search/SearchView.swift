@@ -14,8 +14,8 @@ struct SearchView: View {
                 SearchScreen(session: session)
             }
         } else {
-            NavigationStack(path: $path.closingKeyboard) {
-                SearchScreen(session: session)
+            NavigationStack(path: $path) {
+                SearchScreen(session: session, opened: path.count)
                     .chatRoutes(session: session)
             }
         }
@@ -24,14 +24,17 @@ struct SearchView: View {
 
 struct SearchScreen: View {
     let session: Session
+    /// How many screens the iPhone's stack has over this one.
+    let opened: Int
     @Environment(SessionStore.self) private var store: SessionStore?
     @Environment(\.knownChats) private var knownChats
     @State private var model: SearchModel
     @State private var text = ""
     @FocusState private var isTyping: Bool
 
-    init(session: Session) {
+    init(session: Session, opened: Int = 0) {
         self.session = session
+        self.opened = opened
         _model = State(initialValue: SearchModel(client: session.client))
     }
 
@@ -72,6 +75,7 @@ struct SearchScreen: View {
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text("search.prompt"))
         .searchFocused($isTyping)
+        .closesKeyboard($isTyping, opened: opened)
         .autocorrectionDisabled()
         .onChange(of: model.results) { _, hits in knownChats?.add(hits) }
         .errorBanner(model.indexed ? nil : String(localized: "search.notIndexed"))

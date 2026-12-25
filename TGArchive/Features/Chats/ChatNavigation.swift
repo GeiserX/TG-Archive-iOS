@@ -42,8 +42,7 @@ extension EnvironmentValues {
 extension Binding<[Route]> {
     /// Closes the keyboard before the stack grows. UIKit notes at the push which field has the focus and gives it back
     /// with the screen, so the keyboard would come back over the list. Setting the focus to false once the path has
-    /// changed is too late for that. It does not help the iPhone's Chats tab, where iOS makes a new field on the way back
-    /// and gives it the focus, because the search still holds its word.
+    /// changed is too late for that. It is for the iPad's sidebar; on an iPhone it does not help (`closesKeyboard`).
     @MainActor
     var closingKeyboard: Binding<[Route]> {
         Binding {
@@ -58,6 +57,12 @@ extension Binding<[Route]> {
 }
 
 extension View {
+    /// Keeps the search keyboard closed when an iPhone's stack opens a screen over this list, and when it comes back.
+    /// `opened` is how many screens the stack holds.
+    func closesKeyboard(_ isTyping: FocusState<Bool>.Binding, opened: Int) -> some View {
+        modifier(ClosesKeyboard(isTyping: isTyping, opened: opened))
+    }
+
     /// Marks the row for `route` when it is the chat open beside the list. Changes nothing on an iPhone.
     func selectedRow(_ route: Route) -> some View {
         modifier(SelectedRow(route: route))
@@ -87,6 +92,41 @@ struct ChatRowLink<Label: View>: View {
             .buttonStyle(.plain)
         } else {
             NavigationLink(value: route, label: label)
+        }
+    }
+}
+
+/// A field that has the focus at the push gets it back with the screen: iOS makes a new field for the way back and gives it
+/// the focus once the list is in place, half a second after the stack has changed. So the focus goes when it comes.
+private struct ClosesKeyboard: ViewModifier {
+    let isTyping: FocusState<Bool>.Binding
+    let opened: Int
+    /// The field had the focus at a push and has not got it back yet. A focus that comes without this is the user's.
+    @State private var getsFocusBack = false
+    /// A text field has the focus. `isTyping` stays true when the user closes the keyboard.
+    @State private var isEditing = false
+
+    func body(content: Content) -> some View {
+        if DeviceLayout.isPad {
+            content
+        } else {
+            content
+                .onChange(of: opened) { before, now in
+                    guard now > before, isTyping.wrappedValue, isEditing else { return }
+                    getsFocusBack = true
+                    isTyping.wrappedValue = false
+                }
+                .onChange(of: isTyping.wrappedValue) { _, hasFocus in
+                    guard hasFocus, getsFocusBack else { return }
+                    getsFocusBack = false
+                    isTyping.wrappedValue = false
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in
+                    isEditing = true
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in
+                    isEditing = false
+                }
         }
     }
 }
