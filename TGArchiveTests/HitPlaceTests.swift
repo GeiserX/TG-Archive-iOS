@@ -208,6 +208,10 @@ struct HitPlaceTests {
         return (screen, server)
     }
 
+    private nonisolated static func held(_ body: Data, _ gate: MockServer.Gate) -> MockServer.Response {
+        .init(headers: ["Content-Type": "application/json"], body: body, gate: gate)
+    }
+
     private nonisolated static func slow(_ body: Data, _ delay: TimeInterval) -> MockServer.Response {
         .init(headers: ["Content-Type": "application/json"], body: body, delay: delay)
     }
@@ -224,18 +228,19 @@ struct HitPlaceTests {
     @Test("Late pages above, below and around it move nothing", arguments: [4, 40], Neighbour.allCases)
     func stays(first: Int, beside neighbour: Neighbour) async throws {
         let forum = Forum(first: first, place: first == 4 ? 1 : 19, neighbour: neighbour)
-        let (screen, server) = try open(forum) { Self.slow($0, 1.5) }
+        let gate = MockServer.Gate()
+        let (screen, server) = try open(forum) { Self.held($0, gate) }
         #expect(await screen.wait { frame(forum.hit, in: $0) != nil })
         let trace = Trace()
-        // The first placement takes 2 s at most. The page of newer ids is asked for after it.
-        for _ in 0..<16 {
+        for _ in 0..<10 {
             trace.note(frame(forum.hit, in: screen))
             try await Task.sleep(for: .milliseconds(100))
         }
         let before = try #require(frame(forum.hit, in: screen), "the thread did not open at the hit")
         #expect(screen.window.bounds.contains(before), "hit: \(trace)")
 
-        for _ in 0..<300 where frame(forum.late, in: screen) == nil && frame(forum.hit, in: screen) != nil {
+        gate.open()
+        for _ in 0..<1000 where frame(forum.late, in: screen) == nil && frame(forum.hit, in: screen) != nil {
             trace.note(frame(forum.hit, in: screen))
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -273,10 +278,10 @@ struct HitPlaceTests {
         let height = scroll.contentSize.height
         let watch = Watch(screen, bottom: before.maxY) { frame(forum.hit, in: screen) }
         #expect(try #require(screen.element(label)).accessibilityActivate())
-        for _ in 0..<300 where (watch.scroll?.contentSize.height ?? 0) < height + 300 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(await screen.wait { _ in (watch.scroll?.contentSize.height ?? 0) >= height + 300 }, "the page did not come")
         // Past every correction of the place.
         try await Task.sleep(for: .seconds(3))
-        #expect(watch.count > 1, "the page did not come")
+        #expect(watch.count > 1, "the watch saw nothing")
         #expect(watch.off == 0, "the hit left its place; \(watch)")
         #expect(screen.views(UIScrollView.self).first === scroll, "the banner brought a new scroll view")
         let after = try #require(frame(forum.hit, in: screen), "the hit left the screen; \(watch)")
@@ -287,9 +292,8 @@ struct HitPlaceTests {
         // The watch can see a move: one of 30 points, for a moment.
         let (seen, offset) = (watch.off, scroll.contentOffset)
         scroll.setContentOffset(CGPoint(x: 0, y: offset.y - 30), animated: false)
-        try await Task.sleep(for: .milliseconds(100))
+        await screen.wait { _ in watch.off > seen }
         scroll.setContentOffset(offset, animated: false)
-        try await Task.sleep(for: .milliseconds(100))
         #expect(watch.off > seen, "the watch missed a move; \(watch)")
         watch.stop()
     }
@@ -366,16 +370,18 @@ struct HitPlaceTests {
     @Test("Jump to latest wins over a page on its way, and that page does not pull the thread back")
     func jumpDuringALoad() async throws {
         let forum = Forum(first: 40, place: 19)
-        let (screen, server) = try open(forum) { Self.slow($0, 5) }
+        let gate = MockServer.Gate()
+        let (screen, server) = try open(forum) { Self.held($0, gate) }
         let label = String(localized: "chat.jumpToLatest")
-        for _ in 0..<300 where !server.requests.contains(where: { $0.query["after_id"] != nil }) { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(server.requests.contains { $0.query["after_id"] != nil }, "no page is on its way")
+        #expect(await screen.wait { _ in server.requests.contains { $0.query["after_id"] != nil } }, "no page is on its way")
         #expect(frame(forum.newest, in: screen) == nil)
+        #expect(await screen.wait { $0.element(label) != nil })
         #expect(try #require(screen.element(label)).accessibilityActivate())
         #expect(await screen.wait { isInView(forum.newest, in: $0) }, "the tap did not lead to the newest message")
         #expect(await screen.wait { $0.element(label) == nil })
-        // Past the answer to the page that was on its way.
-        try await Task.sleep(for: .seconds(5))
+        // The answer to the page that was on its way.
+        gate.open()
+        try await Task.sleep(for: .seconds(2))
         #expect(isInView(forum.newest, in: screen), "the thread left the newest message")
         #expect(screen.element(label) == nil)
     }
@@ -391,22 +397,19 @@ struct HitPlaceTests {
         let isNewest = { @Sendable (request: MockServer.Recorded) in
             request.path == "/api/chats/r/messages" && request.query["after_id"] == nil && request.query["before_id"] == nil
         }
-        let answer = { @Sendable (delay: TimeInterval) -> MockServer.Handler in
-            { isNewest($0) ? Self.slow(Data(forum.page($0.query).utf8), delay) : Self.slow(Data("[]".utf8), 60) }
-        }
-        server.respond(answer(1.5))
+        let gate = MockServer.Gate()
+        server.respond { isNewest($0) ? Self.held(Data(forum.page($0.query).utf8), gate) : Self.slow(Data("[]".utf8), 60) }
         #expect(try #require(screen.element(label)).accessibilityActivate())
         #expect(await screen.wait { _ in server.requests.contains(where: isNewest) }, "the jump asked for nothing")
         tabs.shown = 1
         #expect(await screen.wait { $0.element("Elsewhere") != nil })
-        // Past the answer.
-        try await Task.sleep(for: .seconds(2.5))
+        gate.open()
+        try await Task.sleep(for: .seconds(1))
         tabs.shown = 0
         #expect(await screen.wait { $0.element(label) != nil }, "the jump went on without the chat, or left no way to repeat it")
         try await Task.sleep(for: .seconds(1))
         #expect(frame(forum.newest, in: screen) == nil)
 
-        server.respond(answer(0))
         #expect(try #require(screen.element(label)).accessibilityActivate())
         #expect(await screen.wait { isInView(forum.newest, in: $0) }, "the second tap did nothing")
         // A first jump that went on without the chat would have loaded the page, and the second tap asked for nothing.

@@ -21,10 +21,11 @@ final class HostedScreen {
 
     isolated deinit { window.isHidden = true }
 
-    /// Up to three seconds.
+    /// Up to 20 seconds, for a slow machine.
     @discardableResult
     func wait(until isReady: (HostedScreen) -> Bool) async -> Bool {
-        for _ in 0..<300 {
+        let end = ContinuousClock.now + .seconds(20)
+        while ContinuousClock.now < end {
             if isReady(self) { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }

@@ -48,11 +48,14 @@ struct ThreadPictureTests {
         let (window, _) = try await openAlbum(at: 21, caption: "🟥🟥🟥", size: size)
         defer { window.isHidden = true }
         var words = CGRect.null
-        // All the passes of the first placement, and some more: the words must stay.
-        for _ in 0..<15 {
+        let look = { words = try Pixels(window).bounds { $0.r > 0.6 && $0.g < 0.35 && $0.b < 0.35 } }
+        for _ in 0..<100 where !(words.height > 10) {
             try await Task.sleep(for: .milliseconds(200))
-            words = try Pixels(window).bounds { $0.r > 0.6 && $0.g < 0.35 && $0.b < 0.35 }
+            try look()
         }
+        // The words must stay.
+        try await Task.sleep(for: .seconds(2))
+        try look()
         #expect(words.width > 40 && words.height > 10, "the caption shows only \(words)")
         #expect(words.minY > size.height / 2 && words.maxY < size.height - 60, "the caption is at \(words)")
         let photos = try Pixels(window).bounds { $0.g > 0.8 && $0.r < 0.2 && $0.b < 0.2 }
@@ -186,16 +189,21 @@ struct ThreadPictureTests {
 
     @Test("Retry after an older page failed keeps the place like any older page")
     func retryKeepsThePlace() async throws {
-        let thread = try await LongThread(self, delay: 2.5, failures: 1)
+        let answer = MockServer.Gate()
+        let thread = try await LongThread(self, delay: 0, failures: 1, answer: answer)
         defer { thread.window.isHidden = true }
         _ = try await thread.pullUp()
         #expect(thread.asked == 1)
-        try thread.tap(String(localized: "banner.retry"))
+        let retry = String(localized: "banner.retry")
+        try thread.tap(retry)
         // The banner is gone before the answer comes.
-        try await Task.sleep(for: .seconds(2.3))
+        for _ in 0..<200 where thread.element(retry) != nil { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(thread.element(retry) == nil, "the banner stays")
+        try await Task.sleep(for: .milliseconds(500))
         let height = thread.scroll.contentSize.height
         let before = try thread.mark()
-        for _ in 0..<60 where thread.scroll.contentSize.height < height + 500 { try await Task.sleep(for: .milliseconds(100)) }
+        answer.open()
+        for _ in 0..<200 where thread.scroll.contentSize.height < height + 500 { try await Task.sleep(for: .milliseconds(100)) }
         try await Task.sleep(for: .seconds(1))
         let after = try thread.mark()
         #expect(before.height > 10 && after.height > 10, "the reader lost their message")
@@ -230,7 +238,7 @@ struct ThreadPictureTests {
             let failures = Mutex(0)
         }
 
-        init(_ suite: ThreadPictureTests, delay: TimeInterval, failures: Int = 0, album: ClosedRange<Int>? = nil,
+        init(_ suite: ThreadPictureTests, delay: TimeInterval, failures: Int = 0, answer: MockServer.Gate? = nil, album: ClosedRange<Int>? = nil,
              oldest: Int = 1, marked: Int = 155, lines: Int = 1, textSize: UIContentSizeCategory = .large) async throws {
             // SwiftUI makes the elements `element` looks for only while an assistive app or a UI test asks.
             if let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
@@ -260,7 +268,7 @@ struct ThreadPictureTests {
                     }
                     return .init(status: 200, headers: ["Content-Type": "application/json"],
                                  body: Data("[\(page.joined(separator: ","))]".utf8),
-                                 delay: before == 201 ? 0 : isOpen ? delay : 60)
+                                 delay: before == 201 ? 0 : isOpen ? delay : 60, gate: before < 201 && isOpen ? answer : nil)
                 case let path where path.hasSuffix("_photo"):
                     return .init(status: 200, body: ThreadPictureTests.photo(.green))
                 default:
@@ -272,7 +280,8 @@ struct ThreadPictureTests {
             host = UIHostingController(rootView: ChatView(session: session, ref: "r", title: "Long").environment(store))
             window = try suite.window(host, size: CGSize(width: 375, height: 700))
             window.traitOverrides.preferredContentSizeCategory = textSize
-            try await Task.sleep(for: .seconds(1.5))
+            for _ in 0..<200 where !shows("Message 200 ") { try await Task.sleep(for: .milliseconds(100)) }
+            try await Task.sleep(for: .seconds(1))
             // While it opens, a thread can ask for the page above for a moment and give it up.
             early = requests
             gate.isOpen.withLock { $0 = true }
@@ -354,14 +363,18 @@ struct ThreadPictureTests {
         }
 
         func tap(_ label: String) throws {
-            let element = try #require(element(label), "no \(label)")
-            #expect(element.accessibilityActivate())
+            let found = try #require(element(label), "no \(label)")
+            #expect(found.accessibilityActivate())
         }
 
         /// Found by its words, as VoiceOver finds it.
-        func element(_ label: String) -> NSObject? {
+        func element(_ label: String) -> NSObject? { element { $0 == label } }
+
+        private func shows(_ start: String) -> Bool { element { $0.hasPrefix(start) } != nil }
+
+        private func element(_ matches: @escaping (String) -> Bool) -> NSObject? {
             func find(in object: NSObject, depth: Int) -> NSObject? {
-                if object.accessibilityLabel == label { return object }
+                if object.accessibilityLabel.map(matches) == true { return object }
                 guard depth < 60 else { return nil }
                 var children = (object.accessibilityElements ?? []).compactMap { $0 as? NSObject }
                 if let view = object as? UIView { children += view.subviews }

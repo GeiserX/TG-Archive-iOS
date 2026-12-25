@@ -106,12 +106,18 @@ struct SearchKeyboardTests {
     @Test("Opening a hit closes the keyboard for good; the word and the results stay")
     func openingAHit() async throws {
         let server = MockServer { request in
-            request.path == "/api/search/messages"
-                ? .json(#"""
+            switch request.path {
+            case "/api/search/messages":
+                .json(#"""
                     {"has_more": false, "indexed": true, "results": [{"id": 1, "date": "2026-02-01T10:00:00Z", "text": "the oak table",
                      "chat": {"ref": "g", "type": "group", "title": "Hikers"}}]}
                     """#)
-                : .init(status: 404)
+            // The chat has to open: an alert over it would keep the keyboard away by itself.
+            case "/api/chats/g/messages":
+                .json(request.query["after_id"] == nil ? #"[{"id": 1, "date": "2026-02-01T10:00:00Z", "text": "Opened here"}]"# : "[]")
+            case "/api/chats/g": .json(#"{"ref": "g", "type": "group", "title": "Hikers"}"#)
+            default: .init(status: 404)
+            }
         }
         let client = APIClient(server: server.address, cookie: nil, configuration: MockServer.configuration(), cache: MockServer.cache())
         let session = Session(stored: StoredSession(server: server.address, cookie: nil, cookieExpires: nil, username: nil,
@@ -125,6 +131,7 @@ struct SearchKeyboardTests {
         #expect(field.isFirstResponder)
 
         #expect(try #require(screen.element { $0.contains("Hikers") }).accessibilityActivate())
+        #expect(await screen.wait { $0.element { $0.contains("Opened here") } != nil }, "the chat did not open")
         if DeviceLayout.isPad {
             // The chat opens beside the results, which stay. iOS can give the field its focus back a moment later.
             try await Task.sleep(for: .seconds(2))
