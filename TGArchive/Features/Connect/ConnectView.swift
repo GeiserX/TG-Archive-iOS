@@ -39,7 +39,7 @@ struct ConnectView: View {
                 }
             }
             .readableContentWidth()
-            .errorBanner(errorMessage, retry: retry)
+            .errorBanner(errorMessage, until: model.error?.retryAt, retry: retry)
             // An iPad window draws its controls in the top-leading corner. The bar, empty here, keeps the
             // banner below them.
             .toolbar(DeviceLayout.isPad ? .visible : .automatic, for: .navigationBar)

@@ -24,6 +24,8 @@ final class APIClient: Sendable {
     let urlSession: URLSession
     /// Set once the session store wipes this session. Later sends fail as cancelled without a request.
     private let ended = OSAllocatedUnfairLock(initialState: false)
+    /// The routes whose server asked for a pause (`Retry-After`), each with its error until the pause is over.
+    private let held = OSAllocatedUnfairLock<[String: APIError]>(initialState: [:])
 
     private static let log = Logger(subsystem: "io.github.geiserx.tgarchive", category: "api")
 
@@ -65,6 +67,25 @@ final class APIClient: Sendable {
             request.setValue("\(Self.cookieName)=\(cookie)", forHTTPHeaderField: "Cookie")
         }
         return request
+    }
+
+    /// The error of a route that the server put on hold. Whoever asks again before the pause is over gets it at once,
+    /// without a request: a list that opens, a search that is typed, a picture that comes back on screen.
+    func hold(on endpoint: Endpoint) -> APIError? {
+        held.withLock { held in
+            guard let error = held[endpoint.route], let until = error.retryAt else { return nil }
+            if until > .now { return error }
+            held[endpoint.route] = nil
+            return nil
+        }
+    }
+
+    /// The error of a non-2xx answer. A pause it asks for holds the route. A POST is only ever sent because the user
+    /// asked, and the sign-out has to go out in any case.
+    func error(for response: HTTPURLResponse, body: Data, from endpoint: Endpoint) -> APIError {
+        let error = APIError.from(response, body: body, isSignIn: endpoint.isSignIn)
+        if error.retryAt != nil, endpoint.method == "GET" { held.withLock { $0[endpoint.route] = error } }
+        return error
     }
 
     func get<T: Decodable & Sendable>(_ endpoint: Endpoint) async throws(APIError) -> T {
@@ -122,6 +143,7 @@ final class APIClient: Sendable {
 
     private func send(_ request: URLRequest, endpoint: Endpoint) async throws(APIError) -> (Data, HTTPURLResponse) {
         if ended.withLock({ $0 }) { throw .transport(.cancelled) }
+        if let hold = hold(on: endpoint) { throw hold }
         let data: Data
         let response: URLResponse
         do {
@@ -135,7 +157,7 @@ final class APIClient: Sendable {
         }
         guard let http = response as? HTTPURLResponse else { throw .transport(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {
-            throw APIError.from(status: http.statusCode, body: data)
+            throw error(for: http, body: data, from: endpoint)
         }
         return (data, http)
     }

@@ -12,7 +12,8 @@ struct RetryTests {
     @Test("Only a failure that can pass has a Retry")
     func canRetry() {
         let passing: [APIError] = [.transport(.notConnectedToInternet), .transport(.timedOut), .transport(.cannotConnectToHost),
-                                   .server(status: 502, detail: nil), .serverUnavailable(detail: nil), .decoding("x")]
+                                   .server(status: 502, detail: nil), .server(status: 408, detail: nil), .serverUnavailable(detail: nil),
+                                   .tooManyRequests, .held(.rateLimited, until: .now), .decoding("x")]
         let lasting: [APIError] = [.unauthorized, .forbidden(detail: nil), .notFound, .rateLimited, .badRequest(detail: nil),
                                    .server(status: 405, detail: nil), .notAnArchiveServer,
                                    .serverUnavailable(detail: "Viewer authentication is not configured"),
@@ -70,7 +71,7 @@ struct RetryTests {
             UIHostingController(rootView: view.dynamicTypeSize(size)).sizeThatFits(in: CGSize(width: width, height: 5000)).height
         }
         let errors: [APIError] = [.transport(.notConnectedToInternet), .transport(.timedOut), .server(status: 502, detail: nil),
-                                  .serverUnavailable(detail: nil), .decoding("x")]
+                                  .serverUnavailable(detail: nil), .tooManyRequests, .decoding("x")]
         for width in [CGFloat(320), 375, 402, 440] {
             // The thread keeps 8 points free on each side.
             let room = height(ErrorBannerRoom(), width: width - 16)

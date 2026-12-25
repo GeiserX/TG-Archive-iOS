@@ -5,6 +5,8 @@ import SwiftUI
 /// the retry has an answer, so the banner stays and its button shows the try.
 struct ErrorBanner: View {
     let message: String
+    /// When the server takes the next try, if it said so. Retry counts down to it.
+    var until: ContinuousClock.Instant?
     var retry: (() async -> Void)?
     var dismiss: (() -> Void)?
 
@@ -25,7 +27,7 @@ struct ErrorBanner: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let retry {
-                RetryButton(action: retry)
+                RetryButton(until: until, action: retry)
                     .fontWeight(.semibold)
                     .accessibilityIdentifier("banner.retry")
             }
@@ -61,11 +63,39 @@ struct ErrorBannerRoom: View {
     }
 }
 
+/// Content that scrolls when it is higher than the space it gets, so its buttons stay in reach at the largest text
+/// sizes.
+struct ScrollsWhenTall<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+    }
+}
+
+/// Offers its content no more than `height`. Unlike a frame with a maximum, it stays as low as its content.
+private struct NoHigher: Layout {
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: min(proposal.height ?? height, height))) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// Retry, which turns into progress while it tries. A try that fails at once still shows for a moment, or a tap would
-/// seem to do nothing.
+/// seem to do nothing. When the server asked for a pause, the button shows the time left and works once it is over.
 struct RetryButton: View {
+    var until: ContinuousClock.Instant?
     let action: () async -> Void
     @State private var isTrying = false
+    @State private var now = ContinuousClock.now
 
     static let shows: Duration = .milliseconds(700)
 
@@ -80,51 +110,105 @@ struct RetryButton: View {
             }
         } label: {
             Text("banner.retry")
-                .opacity(isTrying ? 0 : 1)
-                .overlay { if isTrying { ProgressView() } }
+                .opacity(isTrying || wait != nil ? 0 : 1)
+                // Over the hidden word, so the banner keeps its size while the time runs.
+                .overlay {
+                    if isTrying {
+                        ProgressView()
+                    } else if let wait {
+                        Text(verbatim: MediaFrame.duration(wait) ?? "").monospacedDigit().fixedSize()
+                    }
+                }
         }
-        .disabled(isTrying)
+        .disabled(isTrying || wait != nil)
         .accessibilityLabel(Text("banner.retry"))
+        .accessibilityValue(Text(verbatim: wait.map(Self.spoken) ?? ""))
+        .task(id: until) {
+            now = .now
+            while let until, until > .now, !Task.isCancelled {
+                // At each whole second that is left.
+                let left = Self.seconds(until - .now)
+                try? await Task.sleep(for: .seconds(max(left - (left.rounded(.up) - 1), 0.05)))
+                now = .now
+            }
+        }
+    }
+
+    /// The whole seconds left, nil once the server takes a try.
+    private var wait: Double? {
+        guard let until, until > now else { return nil }
+        return Self.seconds(until - now).rounded(.up)
+    }
+
+    private static func seconds(_ duration: Duration) -> Double { duration / .seconds(1) }
+
+    private static func spoken(_ seconds: Double) -> String {
+        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
     }
 }
 
 extension View {
     /// Shows `message` in a banner above the content; nothing when it is nil.
-    func errorBanner(_ message: String?, retry: (() async -> Void)? = nil, dismiss: (() -> Void)? = nil) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) {
-            if let message {
-                ErrorBanner(message: message, retry: retry, dismiss: dismiss)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .animation(.default, value: message)
+    func errorBanner(_ message: String?, until: ContinuousClock.Instant? = nil, retry: (() async -> Void)? = nil,
+                     dismiss: (() -> Void)? = nil) -> some View {
+        modifier(BannerInset(banner: message.map { ErrorBanner(message: $0, until: until, retry: retry, dismiss: dismiss) }))
     }
 
     /// Shows the error over the top of a thread. The banner is no part of the thread's layout: as an inset, one that came
     /// or went moved the messages by its height. VoiceOver reads it before them. One too tall for the thread scrolls,
     /// so that Retry stays in reach at the largest text sizes.
-    func errorBannerOverThread(_ error: APIError?, retry: @escaping () async -> Void) -> some View {
+    ///
+    /// A `notice` shows there while there is no error, until the reader closes it.
+    func errorBannerOverThread(_ error: APIError?, notice: String? = nil, closeNotice: @escaping () -> Void = {},
+                               retry: @escaping () async -> Void) -> some View {
         let shown = error.flatMap { $0.isCancellation ? nil : $0 }
-        return overlay(alignment: .top) {
-            ZStack(alignment: .top) {
-                if let shown {
-                    let banner = ErrorBanner(message: shown.message, retry: shown.canRetry ? retry : nil)
-                    ViewThatFits(in: .vertical) {
-                        banner
-                        ScrollView { banner }
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilitySortPriority(1)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-            .animation(.default, value: shown?.message)
-        }
+        return modifier(BannerOverlay(banner: shown.map {
+            ErrorBanner(message: $0.message, until: $0.retryAt, retry: $0.canRetry ? retry : nil)
+        } ?? notice.map { ErrorBanner(message: $0, dismiss: closeNotice) }))
     }
 
     /// Shows an `APIError`'s sentence, with Retry when it can help. A cancelled request is not an error worth showing.
     func errorBanner(_ error: APIError?, retry: (() async -> Void)? = nil, dismiss: (() -> Void)? = nil) -> some View {
-        errorBanner(error.flatMap { $0.isCancellation ? nil : $0.message }, retry: error?.canRetry == true ? retry : nil, dismiss: dismiss)
+        errorBanner(error.flatMap { $0.isCancellation ? nil : $0.message }, until: error?.retryAt,
+                    retry: error?.canRetry == true ? retry : nil, dismiss: dismiss)
+    }
+}
+
+private struct BannerInset: ViewModifier {
+    let banner: ErrorBanner?
+    /// Of the whole screen. The banner takes half at most, so what is under it stays in reach.
+    @State private var height = CGFloat.infinity
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let banner {
+                    NoHigher(height: height / 2) { ScrollsWhenTall { banner } }
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(reduceMotion ? nil : .default, value: banner?.message)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+    }
+}
+
+private struct BannerOverlay: ViewModifier {
+    let banner: ErrorBanner?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            ZStack(alignment: .top) {
+                if let banner {
+                    ScrollsWhenTall { banner }
+                        .accessibilityElement(children: .contain)
+                        .accessibilitySortPriority(1)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(reduceMotion ? nil : .default, value: banner?.message)
+        }
     }
 }
 

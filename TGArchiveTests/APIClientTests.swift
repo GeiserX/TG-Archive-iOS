@@ -18,7 +18,8 @@ struct APIClientTests {
                .forbidden(detail: "Downloads disabled for this account")),
               (404, #"{"detail": "Chat not found"}"#, .notFound),
               (422, #"{"detail": [{"loc": ["query", "limit"], "msg": "too big"}]}"#, .badRequest(detail: nil)),
-              (429, #"{"detail": "Too many login attempts"}"#, .rateLimited),
+              (408, "", .server(status: 408, detail: nil)),
+              (429, "", .tooManyRequests),
               (500, #"{"detail": "Database not available"}"#, .serverUnavailable(detail: "Database not available")),
               (500, #"{"detail": "Internal server error"}"#, .server(status: 500, detail: "Internal server error")),
               (502, "<html>Bad gateway</html>", .server(status: 502, detail: nil)),
@@ -202,7 +203,8 @@ struct APIClientTests {
         let spanish = try keys("es")
         #expect(english == spanish)
 
-        let errors: [APIError] = [.unauthorized, .forbidden(detail: nil), .notFound, .rateLimited,
+        let errors: [APIError] = [.unauthorized, .forbidden(detail: nil), .notFound, .rateLimited, .tooManyRequests,
+                                  .held(.rateLimited, until: .now), .held(.tooManyRequests, until: .now),
                                   .badRequest(detail: nil), .serverUnavailable(detail: nil),
                                   .serverUnavailable(detail: "Viewer authentication is not configured"),
                                   .server(status: 502, detail: nil), .notAnArchiveServer,

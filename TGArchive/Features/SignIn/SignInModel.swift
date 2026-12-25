@@ -17,7 +17,8 @@ final class SignInModel {
     /// A share link or a bare token, as typed or pasted.
     var token: String { didSet { if token != oldValue { forgetError() } } }
     private(set) var error: SessionError?
-    /// After a 429 the button stays off for a minute. Nothing is ever retried on its own.
+    /// After a 429 the button stays off for as long as the server says, or for a minute. Nothing is ever retried on its
+    /// own.
     private(set) var isLockedOut = false
 
     /// Counts the edits, so an answer can tell that it is about something typed before.
@@ -95,7 +96,9 @@ final class SignInModel {
             password = ""
         } catch {
             if error == .api(.rateLimited) {
-                lockOut()
+                lockOut(until: .now + lockout)
+            } else if case let .api(.held(.rateLimited, until)) = error {
+                lockOut(until: until)
             } else if edits != sent {
                 return
             }
@@ -109,11 +112,11 @@ final class SignInModel {
         if !isLockedOut { error = nil }
     }
 
-    private func lockOut() {
+    private func lockOut(until end: ContinuousClock.Instant) {
         isLockedOut = true
         unlock?.cancel()
-        unlock = Task { [weak self, lockout] in
-            try? await Task.sleep(for: lockout)
+        unlock = Task { [weak self] in
+            try? await Task.sleep(until: end)
             guard !Task.isCancelled else { return }
             self?.isLockedOut = false
         }

@@ -45,7 +45,7 @@ struct SignInView: View {
             signInForm
                 .navigationTitle(Text("signin.title"))
                 .navigationBarTitleDisplayMode(.inline)
-                .errorBanner(model.error?.message, retry: retry)
+                .errorBanner(model.error?.message, until: model.error?.retryAt, retry: retry)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(action: onChangeServer) { Text("signin.changeServer") }
@@ -286,7 +286,8 @@ struct SignInView: View {
     }
 
     private var retry: (() async -> Void)? {
-        guard model.error?.canRetry == true, model.canSubmit else { return nil }
+        // Locked out, it counts down until the server takes another try.
+        guard model.error?.canRetry == true, model.canSubmit || model.isLockedOut else { return nil }
         return {
             focus = nil
             await model.submit(using: store, retrying: true)

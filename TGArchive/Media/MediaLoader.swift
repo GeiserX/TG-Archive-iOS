@@ -112,10 +112,9 @@ actor MediaLoader {
         if let existing = inFlight[key], let joined = existing.join() {
             (flight, place) = (existing, joined)
         } else {
-            let session = client.urlSession
             // Isolated to this actor; the fetch and the decode hop off it.
             let task = Task<UIImage, any Error> { [request] in
-                let (data, etag) = try await Self.fetch(request, session: session, limit: limit)
+                let (data, etag) = try await Self.fetch(request, for: endpoint, client: self.client, limit: limit)
                 let cacheKey = etag.map { "\(key)#\($0)" as NSString }
                 if let cacheKey, let image = self.images.object(forKey: cacheKey) {
                     self.remember(image, at: endpoint)
@@ -252,8 +251,11 @@ actor MediaLoader {
 
     /// The bytes of a media route and the `ETag` they were served with, through the session's HTTP cache.
     @concurrent
-    private static func fetch(_ request: URLRequest, session: URLSession, limit: Int?) async throws -> (Data, String?) {
+    private static func fetch(_ request: URLRequest, for endpoint: Endpoint, client: APIClient,
+                              limit: Int?) async throws -> (Data, String?) {
         try Task.checkCancellation()
+        if let hold = client.hold(on: endpoint) { throw hold }
+        let session = client.urlSession
         let data: Data
         let response: URLResponse
         do {
@@ -267,7 +269,7 @@ actor MediaLoader {
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.transport(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {
-            throw APIError.from(status: http.statusCode, body: data)
+            throw client.error(for: http, body: data, from: endpoint)
         }
         return (data, http.value(forHTTPHeaderField: "ETag"))
     }

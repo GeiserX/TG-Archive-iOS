@@ -204,7 +204,7 @@ struct ErrorRow: View {
                 Text(error.message)
                     .foregroundStyle(.secondary)
                 if error.canRetry {
-                    RetryButton(action: retry)
+                    RetryButton(until: error.retryAt, action: retry)
                 }
             }
         }

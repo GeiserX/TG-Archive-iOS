@@ -48,8 +48,21 @@ enum Endpoint: Hashable, Sendable {
         }
     }
 
-    /// Media bytes go through the HTTP cache and are revalidated with `If-None-Match` on every reuse.
-    /// JSON is never served from the cache.
+    var isSignIn: Bool { self == .login || self == .tokenLogin }
+
+    /// The route without its chat, file or page: a server that asks for a pause means the route.
+    var route: String {
+        switch self {
+        case .chat: "chat"
+        case .topics: "topics"
+        case .messages: "messages"
+        case .media: "media"
+        case .thumbnail: "thumbnail"
+        case .avatar, .senderAvatar: "avatar"
+        default: pathSegments.joined(separator: "/")
+        }
+    }
+
     /// A chat's or a sender's picture. The app shows letters in its place when there is none.
     var isAvatar: Bool {
         switch self {
@@ -58,6 +71,8 @@ enum Endpoint: Hashable, Sendable {
         }
     }
 
+    /// Media bytes go through the HTTP cache and are revalidated with `If-None-Match` on every reuse.
+    /// JSON is never served from the cache.
     var isMedia: Bool {
         switch self {
         case .media, .thumbnail, .avatar, .senderAvatar: true

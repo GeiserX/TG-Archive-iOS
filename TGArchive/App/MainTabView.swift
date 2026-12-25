@@ -6,6 +6,7 @@ struct MainTabView: View {
     let session: Session
 
     @Environment(SessionStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var knownChats = KnownChats()
 
     var body: some View {
@@ -14,7 +15,8 @@ struct MainTabView: View {
         VStack(spacing: 0) {
             if session.isDemo { demoBanner }
             if let problem = store.connectionProblem, !problem.isCancellation {
-                ErrorBanner(message: problem.message, dismiss: { store.dismissConnectionProblem() })
+                // The stack offers it half the height at most, so the tabs keep the rest.
+                ScrollsWhenTall { ErrorBanner(message: problem.message, dismiss: { store.dismissConnectionProblem() }) }
                     .padding(.leading, Self.windowControlsInset)
                     .padding(.bottom, 4)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -31,7 +33,7 @@ struct MainTabView: View {
                 }
             }
         }
-        .animation(.default, value: store.connectionProblem)
+        .animation(reduceMotion ? nil : .default, value: store.connectionProblem)
         .environment(\.knownChats, knownChats)
     }
 

@@ -22,7 +22,9 @@ struct FileStore: Sendable {
     /// cache, which revalidates any stored copy, so the server checks access on every open.
     func download(ref: String, key: String, version: String? = nil, fileName: String?,
                   fallback: String? = nil, client: APIClient) async throws(MediaFailure) -> URL {
-        let request = client.request(for: .media(ref: ref, key: key, version: version))
+        let endpoint = Endpoint.media(ref: ref, key: key, version: version)
+        if let hold = client.hold(on: endpoint) { throw .failed(hold) }
+        let request = client.request(for: endpoint)
         let temporary: URL
         let response: URLResponse
         do {
@@ -34,7 +36,7 @@ struct FileStore: Sendable {
         guard let http = response as? HTTPURLResponse else { throw .failed(.transport(.badServerResponse)) }
         guard (200..<300).contains(http.statusCode) else {
             let body = (try? Data(contentsOf: temporary)) ?? Data()
-            throw MediaFailure(APIError.from(status: http.statusCode, body: body))
+            throw MediaFailure(client.error(for: http, body: body, from: endpoint))
         }
         let target = destination(ref: ref, key: key, fileName: fileName, fallback: fallback)
         do {

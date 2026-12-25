@@ -56,6 +56,11 @@ enum SessionError: Error, Equatable, Sendable {
         if case let .api(error) = self { error.connectMessage } else { message }
     }
 
+    /// When the server takes another try, if it said so.
+    var retryAt: ContinuousClock.Instant? {
+        if case let .api(error) = self { error.retryAt } else { nil }
+    }
+
     var message: String {
         switch self {
         case .invalidAddress: String(localized: "session.error.invalidAddress")
@@ -105,6 +110,8 @@ final class SessionStore {
     @ObservationIgnored private var wipeSteps: [@MainActor () async -> Void] = []
     /// The wipe of the session that just ended; a new sign-in waits for it.
     @ObservationIgnored private var teardown: Task<Void, Never>?
+    /// The server asked to wait before the next sign-in. Every sign-in makes its own client, so the store remembers.
+    @ObservationIgnored private var signInHold: (server: ServerAddress, error: APIError)?
 
     private static let log = Logger(subsystem: "io.github.geiserx.tgarchive", category: "session")
 
@@ -220,7 +227,7 @@ final class SessionStore {
             case .decoding, .notFound: throw .api(.notAnArchiveServer)
             // Never tried over http instead: a password would then go unprotected without the user's choice.
             case .transport where !parsed.hasScheme && parsed.address.allowsPlainHTTP
-                && !error.isCertificate && !error.isCancellation: throw .nothingOverHTTPS
+                && !error.isCertificate && !error.isCancellation && !error.isOffline: throw .nothingOverHTTPS
             default: throw .api(error)
             }
         }
@@ -274,6 +281,9 @@ final class SessionStore {
     private func signIn(with credential: Credential) async throws(SessionError) {
         guard !isSigningIn else { throw .busy }
         guard let server = signInServer else { throw .noServer }
+        if let signInHold, signInHold.server == server, let until = signInHold.error.retryAt, until > .now {
+            throw .api(signInHold.error)
+        }
         isSigningIn = true
         defer { isSigningIn = false }
 
@@ -292,6 +302,7 @@ final class SessionStore {
                 (response, cookie) = try await client.post(.tokenLogin, body: TokenBody(token: token))
             }
         } catch {
+            if error.retryAt != nil { signInHold = (server, error) }
             // A 401 from a login route is about what the user typed, never about a session.
             guard error == .unauthorized else { throw .api(error) }
             switch credential {
@@ -316,6 +327,7 @@ final class SessionStore {
         } catch {
             _ = await logout(using: signedIn)
             signedIn.urlSession.invalidateAndCancel()
+            if error.retryAt != nil { signInHold = (server, error) }
             throw .api(error)
         }
         guard check.authenticated else {

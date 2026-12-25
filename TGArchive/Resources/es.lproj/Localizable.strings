@@ -6,6 +6,8 @@
 "api.error.forbidden" = "Las descargas están desactivadas para este acceso.";
 "api.error.notFound" = "Este chat ya no está disponible para este acceso.";
 "api.error.rateLimited" = "Demasiados intentos de inicio de sesión desde tu red. Espera unos 5 minutos.";
+"api.error.rateLimited.held" = "Demasiados intentos de inicio de sesión desde tu red.";
+"api.error.tooManyRequests" = "Tu servidor recibe demasiadas peticiones. Espera un momento.";
 "api.error.badRequest" = "Tu servidor no ha aceptado esta petición.";
 "api.error.setupRequired" = "Tu servidor no tiene ningún modo de inicio de sesión configurado.";
 "api.error.serverUnavailable" = "Tu servidor no puede conectar con su base de datos.";
