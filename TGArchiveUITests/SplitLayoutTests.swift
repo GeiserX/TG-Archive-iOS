@@ -193,16 +193,21 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard any more")
 
         tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
-        // The bar can hold the sidebar's button too; Back is the first from the left.
-        let bar = app.navigationBars["Maker Space"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 10), "the forum did not open in the sidebar")
-        try XCTUnwrap(bar.buttons.allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX }, "no Back button").tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "Back did not return to the list")
-        let isBack = searchGetsFocus()
-        XCTAssertFalse(isBack, "the keyboard came back over the list. Focus in the search field, "
-            + (focusTrace + ["after going back: \(isBack)"]).joined(separator: ", "))
+        try goBackInTheSidebar(from: "Maker Space")
+        assertKeyboardStaysClosed()
         XCTAssertEqual(rows.count, 2, "the list lost its filter after the forum")
         XCTAssertEqual(field.value as? String, "ke", "the search lost its word after the forum")
+        field.tap()
+        XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard after the forum")
+
+        // Return closes the keyboard, so nothing gives it back, and the next tap in the field is the user's.
+        field.typeText("\n")
+        XCTAssertFalse(searchGetsFocus(), "Return did not close the keyboard")
+        tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
+        try goBackInTheSidebar(from: "Maker Space")
+        assertKeyboardStaysClosed()
+        field.tap()
+        XCTAssertTrue(hasFocus(field), "a tap in the search field does not open a keyboard that the user had closed")
     }
 
     /// Turning the iPad again and again with a thread open never freezes the app. A lazy stack that rewrapped its
@@ -362,6 +367,22 @@ final class SplitLayoutTests: DemoTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         } while Date() < deadline
         return searchHasFocus
+    }
+
+    private func goBackInTheSidebar(from title: String, line: UInt = #line) throws {
+        // The bar can hold the sidebar's button too; Back is the first from the left.
+        let bar = app.navigationBars[title]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "\(title) did not open in the sidebar", line: line)
+        try XCTUnwrap(bar.buttons.allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX }, "no Back button", line: line).tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 10), "Back did not leave \(title)", line: line)
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10), "Back did not return to the list", line: line)
+    }
+
+    /// Checks that the keyboard does not come back over the list.
+    private func assertKeyboardStaysClosed(line: UInt = #line) {
+        let isBack = searchGetsFocus()
+        XCTAssertFalse(isBack, "the keyboard came back over the list. Focus in the search field, "
+            + (focusTrace + ["after going back: \(isBack)"]).joined(separator: ", "), line: line)
     }
 
     private func chatRow(_ title: String) -> XCUIElement {

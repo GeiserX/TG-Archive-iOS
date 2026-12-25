@@ -14,7 +14,7 @@ struct ChatSplitView<Sidebar: View>: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: $compactColumn) {
-            NavigationStack(path: sidebarPath.closingKeyboard) {
+            NavigationStack(path: sidebarPath) {
                 sidebar()
                     .chatRoutes(session: session)
             }

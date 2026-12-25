@@ -6,16 +6,21 @@ import UIKit
 @MainActor
 @Suite("Search keyboard", .serialized)
 struct SearchKeyboardTests {
-    /// What a row of the Chats tab leads to on an iPhone.
+    /// What a row of the Chats tab leads to.
     enum Way: CaseIterable {
         case chat, forum, archived, chatInArchived
-        /// A chat, once the user has closed the keyboard.
+        /// A forum, once the user has closed the keyboard.
         case withoutKeyboard
+
+        /// An iPad opens a chat beside the list, without a push.
+        static func pushes(isPad: Bool) -> [Way] {
+            isPad ? [.forum, .archived, .withoutKeyboard] : allCases
+        }
 
         var row: String {
             switch self {
-            case .chat, .withoutKeyboard: "Hikers"
-            case .forum: "Maker Space"
+            case .chat: "Hikers"
+            case .forum, .withoutKeyboard: "Maker Space"
             case .archived: String(localized: "chats.archived \(2)")
             case .chatInArchived: "Baker Street"
             }
@@ -47,7 +52,7 @@ struct SearchKeyboardTests {
         switch request.path {
         case "/api/chats":
             let isArchived = request.query["archived"] == "true"
-            let all = isArchived ? [("b", "Baker Street", false), ("o", "Old Band", false)]
+            let all = isArchived ? [("b", "Baker Street", false), ("o", "Old Band", true)]
                 : [("g", "Hikers", false), ("m", "Maker Space", true), ("c", "Book Club", false)]
             let word = request.query["search"] ?? ""
             let rows = all.filter { word.isEmpty || $0.1.contains(word) }
@@ -62,14 +67,18 @@ struct SearchKeyboardTests {
         }
     }
 
-    @Test("The keyboard stays while the user types in the Chats tab, and does not come back with the list",
-          .enabled("An iPad has the chat beside the list") { await !DeviceLayout.isPad }, arguments: Way.allCases)
-    func backToTheChats(_ way: Way) async throws {
-        let server = MockServer { Self.chats($0) }
+    private func chatsTab(_ server: MockServer) throws -> HostedScreen {
         let client = APIClient(server: server.address, cookie: nil, configuration: MockServer.configuration(), cache: MockServer.cache())
         let session = Session(stored: StoredSession(server: server.address, cookie: nil, cookieExpires: nil, username: nil,
                                                     role: .anonymous, noDownload: false), client: client)
-        let screen = try HostedScreen(ChatListView(session: session).environment(FakeArchive.store(vault: MemoryVault())))
+        return try HostedScreen(ChatListView(session: session).environment(FakeArchive.store(vault: MemoryVault())))
+    }
+
+    @Test("The keyboard stays while the user types in the Chats tab, and does not come back with the list",
+          arguments: await Way.pushes(isPad: DeviceLayout.isPad))
+    func backToTheChats(_ way: Way) async throws {
+        let server = MockServer { Self.chats($0) }
+        let screen = try chatsTab(server)
         func row(_ title: String) -> NSObject? { screen.element { $0.contains(title) } }
         func field() -> UISearchTextField? {
             Self.stack(screen.window.rootViewController)?.topViewController?.navigationItem.searchController?.searchBar.searchTextField
@@ -119,6 +128,47 @@ struct SearchKeyboardTests {
         #expect(shown.isFirstResponder, "the field no longer takes the focus")
     }
 
+    /// The Chats list under Archived hears of the field there too, and must not take its keyboard for its own.
+    @Test("A search in Archived, or a return over two screens, does not cost the next tap in the Chats tab's field",
+          arguments: [false, true])
+    func tapAfterArchived(atOnce: Bool) async throws {
+        let screen = try chatsTab(MockServer { Self.chats($0) })
+        func row(_ title: String) -> NSObject? { screen.element { $0.contains(title) } }
+        #expect(await screen.wait { _ in row(Way.archived.row) != nil && row("Hikers") != nil })
+        let navigation = try #require(Self.stack(screen.window.rootViewController))
+        let field = { navigation.topViewController?.navigationItem.searchController?.searchBar.searchTextField }
+
+        let first = try #require(field())
+        #expect(first.becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(500))
+        // As a user who closes the keyboard first. With the return over two screens it is still open at the push.
+        if !atOnce { #expect(first.resignFirstResponder()) }
+        #expect(try #require(row(Way.archived.row)).accessibilityActivate())
+        #expect(await screen.wait { _ in row("Baker Street") != nil })
+        try await Self.settle(navigation, at: 2, in: screen)
+        let second = try #require(field())
+        #expect(second.becomeFirstResponder())
+        // A forum opens in the sidebar of an iPad too.
+        second.insertText("Ban")
+        #expect(await screen.wait { _ in row("Baker Street") == nil && row("Old Band") != nil })
+        #expect(try #require(row("Old Band")).accessibilityActivate())
+        try await Self.settle(navigation, at: 3, in: screen)
+        if atOnce {
+            navigation.popToRootViewController(animated: true)
+        } else {
+            navigation.popViewController(animated: true)
+            try await Self.settle(navigation, at: 2, in: screen)
+            #expect(field()?.isFirstResponder == false, "the keyboard came back over Archived")
+            navigation.popViewController(animated: true)
+        }
+        try await Self.settle(navigation, at: 1, in: screen)
+        let shown = try #require(field())
+        #expect(!shown.isFirstResponder, "the keyboard came back over the list")
+        #expect(shown.becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(shown.isFirstResponder, "the field refused the user's tap")
+    }
+
     @Test("Opening a hit closes the keyboard for good; the word and the results stay")
     func openingAHit() async throws {
         let server = MockServer { request in
@@ -164,5 +214,10 @@ struct SearchKeyboardTests {
         #expect(!shown.isFirstResponder, "the keyboard came back")
         #expect(shown.text == "oak")
         #expect(screen.element { $0.contains("Hikers") } != nil)
+
+        // A tap of the user's own still opens the keyboard.
+        #expect(shown.becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(shown.isFirstResponder, "the field no longer takes the focus")
     }
 }
