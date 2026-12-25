@@ -14,7 +14,7 @@ struct SearchKeyboardTests {
             switch self {
             case .chat: "Hikers"
             case .forum: "Maker Space"
-            case .archived: "Archived"
+            case .archived: "chats.archived"
             case .chatInArchived: "Baker Street"
             }
         }
@@ -57,14 +57,18 @@ struct SearchKeyboardTests {
         let session = Session(stored: StoredSession(server: server.address, cookie: nil, cookieExpires: nil, username: nil,
                                                     role: .anonymous, noDownload: false), client: client)
         let screen = try HostedScreen(ChatListView(session: session).environment(FakeArchive.store(vault: MemoryVault())))
-        func row(_ title: String) -> NSObject? { screen.element { $0.contains(title) } }
+        // Archived by its identifier: its label is in the app's language.
+        func row(_ title: String) -> NSObject? {
+            guard title == Way.archived.row else { return screen.element { $0.contains(title) } }
+            return screen.elements.first { ($0 as? UIAccessibilityIdentification)?.accessibilityIdentifier == title }
+        }
         func field() -> UISearchTextField? {
             Self.stack(screen.window.rootViewController)?.topViewController?.navigationItem.searchController?.searchBar.searchTextField
         }
-        #expect(await screen.wait { _ in row("Archived") != nil && row("Hikers") != nil })
+        #expect(await screen.wait { _ in row(Way.archived.row) != nil && row("Hikers") != nil })
         let navigation = try #require(Self.stack(screen.window.rootViewController))
         if way == .chatInArchived {
-            #expect(try #require(row("Archived")).accessibilityActivate())
+            #expect(try #require(row(Way.archived.row)).accessibilityActivate())
             #expect(await screen.wait { _ in navigation.viewControllers.count == 2 && row(way.row) != nil })
             try await Task.sleep(for: .milliseconds(700))
         }

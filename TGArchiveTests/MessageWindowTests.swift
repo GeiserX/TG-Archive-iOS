@@ -464,18 +464,24 @@ struct ChatThreadModelTests {
         #expect(model.window.messages.count == (direction == .first ? 50 : 100))
     }
 
-    /// So the banner of the error is gone before the messages move.
-    @Test("A page that comes only with Retry and goes among the messages waits for its place without the error")
-    func retryWaitsWithoutTheError() async throws {
-        // The ids after 50 hold the same minutes again, so the page of them goes among the first fifty.
-        serve(1...100) { Self.minute($0 > 50 ? $0 - 50 : $0) }
+    /// The ids after 50 hold the same minutes again, so the page of them goes among the first fifty. Its first try has
+    /// failed, and the server answers again.
+    private func modelWithAFailedNewerPage() async throws -> ChatThreadModel {
+        let date = { @Sendable (id: Int) in Self.minute(id > 50 ? id - 50 : id) }
+        serve(1...100, date: date)
         let model = model(anchor: 50)
         await model.open()
         server.respond { _ in .init(failure: .timedOut) }
         await model.loadNewer()
-        #expect(model.error != nil)
+        try #require(model.error != nil)
+        serve(1...100, date: date)
+        return model
+    }
 
-        serve(1...100) { Self.minute($0 > 50 ? $0 - 50 : $0) }
+    /// So the banner of the error is gone before the messages move.
+    @Test("A page that comes only with Retry and goes among the messages waits for its place without the error")
+    func retryWaitsWithoutTheError() async throws {
+        let model = try await modelWithAFailedNewerPage()
         var waited = 0
         await model.retry {
             waited += 1
@@ -485,6 +491,37 @@ struct ChatThreadModelTests {
         #expect(waited == 1)
         #expect(model.window.messages.count == 100)
         #expect(model.error == nil)
+    }
+
+    @Test("Retry called off while its page waits for its place leaves the error, and Retry, on the screen")
+    func retryCalledOff() async throws {
+        let model = try await modelWithAFailedNewerPage()
+        var wait: Task<Void, Never>?
+        wait = Task {
+            await model.retry {
+                wait?.cancel()
+                while !Task.isCancelled { await Task.yield() }
+            }
+        }
+        await wait?.value
+        #expect(model.loading == nil)
+        #expect(model.window.messages.count == 50)
+        #expect(model.error != nil, "nothing on the screen offers the page any more")
+        await model.retry()
+        #expect(model.window.messages.count == 100)
+        #expect(model.error == nil)
+    }
+
+    @Test("Retry asks for nothing once a jump to latest has led past the failed page")
+    func retryAfterAJump() async throws {
+        let model = try await modelWithAFailedNewerPage()
+        await model.jumpToLatest()
+        #expect(model.error == nil)
+        let window = model.window
+        let count = server.requests.count
+        await model.retry()
+        #expect(server.requests.count == count, "it asked for a page again")
+        #expect(model.window == window)
     }
 
     @Test("A hit that is gone, with nothing before it, opens the newest page")

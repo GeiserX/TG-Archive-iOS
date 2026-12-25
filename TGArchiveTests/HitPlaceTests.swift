@@ -72,21 +72,19 @@ struct HitPlaceTests {
         }
     }
 
-    /// What was measured when, in milliseconds, for the text of a failure. Only changes, unless told otherwise.
+    /// What was measured when, in milliseconds, for the text of a failure. Only changes.
     @MainActor
     private final class Trace: @MainActor CustomStringConvertible {
-        let start: ContinuousClock.Instant
+        private let start = ContinuousClock.now
         private var last = ""
         private var lines: [String] = []
 
-        init(start: ContinuousClock.Instant = .now) { self.start = start }
-
-        func note(_ frame: CGRect?, every: Bool = false) {
-            note(frame.map { "y \(Int($0.minY))...\(Int($0.maxY))" } ?? "not drawn", every: every)
+        func note(_ frame: CGRect?) {
+            note(frame.map { "y \(Int($0.minY))...\(Int($0.maxY))" } ?? "not drawn")
         }
 
-        func note(_ text: String, every: Bool = false) {
-            guard every || text != last else { return }
+        func note(_ text: String) {
+            guard text != last else { return }
             last = text
             lines.append("\(Int((ContinuousClock.now - start) / .milliseconds(1))) ms \(text)")
         }
@@ -94,25 +92,79 @@ struct HitPlaceTests {
         var description: String { lines.joined(separator: ", ") }
     }
 
-    /// A thread's offset at every frame of the display: the one set, and the one of the last frame that was shown.
+    /// Where a thread's hit is on the screen, from now until `stop`. It looks each time the main thread has handed the
+    /// screen its changes, and searches the elements only when the thread's own numbers are others than the last time, so
+    /// a thread at rest costs nothing.
     @MainActor
-    private final class Offsets: NSObject {
-        let trace = Trace()
-        private weak var scroll: UIScrollView?
-        private var link: CADisplayLink?
-
-        init(_ scroll: UIScrollView) {
-            self.scroll = scroll
-            super.init()
-            // The link holds its target, so it ends itself.
-            link = CADisplayLink(target: self, selector: #selector(note))
-            link?.add(to: .main, forMode: .common)
+    private final class Watch: @MainActor CustomStringConvertible {
+        private struct Numbers: Equatable {
+            let thread: ObjectIdentifier
+            let offset, shown, height, view: CGFloat
+        }
+        private struct Look {
+            let at: Int
+            let numbers: Numbers
+            /// The hit's bottom on the screen. Nil when it is not drawn.
+            var bottom: CGFloat?
         }
 
-        @objc private func note() {
-            guard let scroll, ContinuousClock.now - trace.start < .seconds(3) else { return link?.invalidate() ?? () }
-            let shown = scroll.layer.presentation().map { "\(Int($0.bounds.minY))" } ?? "none"
-            trace.note("set \(Int(scroll.contentOffset.y)) shown \(shown) of \(Int(scroll.contentSize.height))")
+        private let bottom: CGFloat
+        private let hit: () -> CGRect?
+        private let threads: () -> UIScrollView?
+        private let start = ContinuousClock.now
+        private var observer: CFRunLoopObserver?
+        private var looks: [Look] = []
+        private var again = 0
+        private(set) weak var scroll: UIScrollView?
+
+        init(_ screen: HostedScreen, bottom: CGFloat, hit: @escaping () -> CGRect?) {
+            self.bottom = bottom
+            self.hit = hit
+            threads = { screen.views(UIScrollView.self).first }
+            scroll = threads()
+            // The system commits a turn's changes in an observer of order 2,000,000. This one comes after it.
+            let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
+            observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, 2_000_001) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.look() }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
+
+        isolated deinit { stop() }
+
+        func stop() {
+            if let observer { CFRunLoopObserverInvalidate(observer) }
+            observer = nil
+        }
+
+        private func isOff(_ look: Look) -> Bool { look.bottom.map { abs($0 - bottom) > 2 } ?? true }
+
+        private func look() {
+            if scroll?.window == nil { scroll = threads() }
+            guard let scroll else { return }
+            // While the system animates the thread, what shows is not yet what is set.
+            let isAnimated = scroll.layer.animationKeys()?.isEmpty == false
+            let shown = isAnimated ? scroll.layer.presentation()?.bounds.minY ?? scroll.contentOffset.y : scroll.contentOffset.y
+            let numbers = Numbers(thread: ObjectIdentifier(scroll), offset: scroll.contentOffset.y, shown: shown,
+                                  height: scroll.contentSize.height, view: scroll.bounds.height)
+            let isSame = looks.last?.numbers == numbers
+            // The elements can follow the screen a moment later. While the thread's numbers stay, so does the screen, and
+            // a later look at the same screen is the better one.
+            guard !isSame || again < 3 && looks.last.map(isOff) == true else { return }
+            again = isSame ? again + 1 : 0
+            let look = Look(at: Int((ContinuousClock.now - start) / .milliseconds(1)), numbers: numbers,
+                            bottom: hit().map { $0.maxY + scroll.contentOffset.y - shown })
+            if isSame { looks[looks.count - 1].bottom = look.bottom } else { looks.append(look) }
+        }
+
+        var count: Int { looks.count }
+        /// The looks that found the hit more than two points from its place, or not at all.
+        var off: Int { looks.count(where: isOff) }
+
+        var description: String {
+            "place \(Int(bottom)): " + looks.map { look in
+                "\(look.at) ms \(look.bottom.map { "\(Int($0))" } ?? "not drawn") at \(Int(look.numbers.shown)) of \(Int(look.numbers.height))"
+            }.joined(separator: ", ")
         }
     }
 
@@ -200,41 +252,45 @@ struct HitPlaceTests {
         #expect(abs(after.maxY - before.maxY) <= 2, "the hit moved from \(before) to \(after); hit: \(trace); asked: \(asked)")
     }
 
-    @Test("A late page that comes only with Retry does not push it away either")
-    func retry() async throws {
-        let forum = Forum(first: 40, place: 19)
+    /// With nothing under the hit the page after it is asked for before the thread is placed, and fails before that too.
+    @Test("A late page that comes only with Retry does not push it away either", arguments: [2, 0])
+    func retry(under: Int) async throws {
+        let forum = Forum(first: 40, place: 19, under: under)
         let (screen, server) = try open(forum) { _ in .init(failure: .timedOut) }
         let label = String(localized: "banner.retry")
         for _ in 0..<3 where screen.element(label) == nil { await screen.wait { $0.element(label) != nil } }
-        try await Task.sleep(for: .seconds(2.5))
-        #expect(isInView(forum.hit, in: screen))
+        // The other tap comes as soon as there is a Retry.
+        if under > 0 { try await Task.sleep(for: .seconds(2.5)) }
+        let before = try #require(frame(forum.hit, in: screen), "Retry shows before the hit does")
+        #expect(screen.window.bounds.contains(before))
         #expect(frame(forum.late, in: screen) == nil)
-        let before = try #require(frame(forum.hit, in: screen))
 
         server.respond { request in
             request.path == "/api/chats/r/messages" ? Self.slow(Data(forum.page(request.query).utf8), 0.3) : .init(status: 404)
         }
-        let offsets = Offsets(try #require(screen.views(UIScrollView.self).first))
+        let scroll = try #require(screen.views(UIScrollView.self).first)
+        let height = scroll.contentSize.height
+        let watch = Watch(screen, bottom: before.maxY) { frame(forum.hit, in: screen) }
         #expect(try #require(screen.element(label)).accessibilityActivate())
-        // Where the hit is from the moment the page is in, by when the banner is gone.
-        let old = Set((forum.first - 29...forum.hit).map { "Message \($0)." })
-        let isIn = { screen.element { label in label.hasPrefix("Message ") && !old.contains { label.hasPrefix($0) } } != nil }
-        #expect(await screen.wait { _ in isIn() }, "the page did not come")
-        let trace = Trace(start: offsets.trace.start)
-        var isPushed = false
-        for _ in 0..<8 {
-            isPushed = isPushed || !isInView(forum.hit, in: screen)
-            trace.note(frame(forum.hit, in: screen), every: true)
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        // An offset under `shown` was on the screen; the hit's own place in the thread is its y plus the offset set then.
-        #expect(!isPushed, "the page pushed the hit; hit: \(trace); offsets: \(offsets.trace)")
+        for _ in 0..<300 where (watch.scroll?.contentSize.height ?? 0) < height + 300 { try await Task.sleep(for: .milliseconds(20)) }
+        // Past every correction of the place.
         try await Task.sleep(for: .seconds(3))
-        #expect(isInView(forum.hit, in: screen))
-        let after = try #require(frame(forum.hit, in: screen))
-        #expect(abs(after.maxY - before.maxY) <= 2, "the hit moved from \(before) to \(after); hit: \(trace); offsets: \(offsets.trace)")
-        #expect(frame(forum.late, in: screen) != nil)
+        #expect(watch.count > 1, "the page did not come")
+        #expect(watch.off == 0, "the hit left its place; \(watch)")
+        #expect(screen.views(UIScrollView.self).first === scroll, "the banner brought a new scroll view")
+        let after = try #require(frame(forum.hit, in: screen), "the hit left the screen; \(watch)")
+        #expect(abs(after.maxY - before.maxY) <= 2, "the hit moved from \(before) to \(after); \(watch)")
+        if under > 0 { #expect(frame(forum.late, in: screen) != nil) }
         #expect(screen.element(label) == nil)
+
+        // The watch can see a move: one of 30 points, for a moment.
+        let (seen, offset) = (watch.off, scroll.contentOffset)
+        scroll.setContentOffset(CGPoint(x: 0, y: offset.y - 30), animated: false)
+        try await Task.sleep(for: .milliseconds(100))
+        scroll.setContentOffset(offset, animated: false)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(watch.off > seen, "the watch missed a move; \(watch)")
+        watch.stop()
     }
 
     /// The stack may have let go of the hit by then. `OlderPagePinTests.hit` has the case where it still draws it.

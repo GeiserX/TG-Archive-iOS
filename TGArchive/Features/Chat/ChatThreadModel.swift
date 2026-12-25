@@ -31,7 +31,8 @@ final class ChatThreadModel {
     /// Told about a 401, the only error that leaves the screen. The view points it at `SessionStore`.
     @ObservationIgnored var sessionEnded: @MainActor (APIClient) async -> Void
     @ObservationIgnored private var flight: Task<Void, Never>?
-    @ObservationIgnored private var failed: Direction?
+    /// What Retry repeats.
+    @ObservationIgnored private(set) var failed: Direction?
     @ObservationIgnored private var retriedAt: ContinuousClock.Instant?
 
     init(client: APIClient, ref: String, topicID: Int? = nil, anchor: Int? = nil,
@@ -93,11 +94,12 @@ final class ChatThreadModel {
         retriedAt = .now
     }
 
-    /// Repeats the load that failed. The error stays until the answer. A page waits for `ready` as the first time, with the
-    /// error gone, so that the banner leaves before the page goes in.
+    /// Repeats the load that failed, if it is still the last word: a jump can have led past it. The error stays until the
+    /// answer. A page waits for `ready` as the first time, with the error gone, so that the banner leaves before the page
+    /// goes in.
     func retry(when ready: @escaping @MainActor () async -> Void = {}) async {
-        guard loading == nil else { return }
-        await load(failed ?? .first, when: ready)
+        guard loading == nil, error != nil, let failed else { return }
+        await load(failed, when: ready)
     }
 
     // MARK: - Loading
@@ -154,11 +156,16 @@ final class ChatThreadModel {
                 var next = window
                 next.addNewer(page.messages, full: isFull(page))
                 try check(page, goesOn: next.newerCursor != cursor)
+                let retried = error
                 if window.takesAmong(page.messages) {
                     error = nil
                     await ready()
                 }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else {
+                    // The page is still missing, and only Retry asks for it again.
+                    error = retried
+                    return
+                }
                 window = next
             }
             error = nil

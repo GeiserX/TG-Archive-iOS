@@ -86,8 +86,8 @@ struct ChatView: View {
                 .onAppear { scroller = proxy }
                 // The banner covers the top of the thread and moves nothing under it. Inside the measured frame, so it is
                 // no change of size, which would bring a new scroll view. Its animation is not for the messages.
-                .transaction(value: model.error?.message) { $0.animation = nil }
-                .errorBanner(model.error, retry: retry)
+                .transaction(value: shownError?.message) { $0.animation = nil }
+                .errorBanner(shownError, retry: retry)
                 .frame(width: layout.laidOutSize?.width, height: layout.laidOutSize?.height)
                 // The frozen inner frame must fit inside the size the containing pane proposes.
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
@@ -209,6 +209,10 @@ struct ChatView: View {
         return visibleIDs.isEmpty ? nil : visibleIDs[visibleIDs.count / 2]
     }
 
+    /// The error in the banner. One that comes while the first page is being placed waits for that, so that Retry always
+    /// has a place to keep.
+    private var shownError: APIError? { settled || !model.loaded ? model.error : nil }
+
     private var chat: Chat? { model.chat ?? knownChats?[model.ref] }
 
     private var navigationTitle: String {
@@ -307,7 +311,10 @@ struct ChatView: View {
             jumpToLatest()
             await jump?.value
         } else {
+            let failed = model.failed
             await loadNewer { ready in
+                // A jump that failed during the wait has an error, and a Retry, of its own.
+                guard model.failed == failed else { return }
                 await model.retry {
                     // The error is gone by now, and the thread has more room at the top once the banner is. The place
                     // to keep is measured after that.
