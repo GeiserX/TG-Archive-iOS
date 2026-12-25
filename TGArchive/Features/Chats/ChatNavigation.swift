@@ -42,7 +42,8 @@ extension EnvironmentValues {
 extension Binding<[Route]> {
     /// Closes the keyboard before the stack grows. UIKit notes at the push which field has the focus and gives it back
     /// with the screen, so the keyboard would come back over the list. Setting the focus to false once the path has
-    /// changed is too late for that.
+    /// changed is too late for that. It does not help the iPhone's Chats tab, where iOS makes a new field on the way back
+    /// and gives it the focus, because the search still holds its word.
     @MainActor
     var closingKeyboard: Binding<[Route]> {
         Binding {

@@ -15,7 +15,7 @@ struct ChatListView: View {
                     ChatListScreen(session: session, archived: false)
                 }
             } else {
-                NavigationStack(path: $path.closingKeyboard) {
+                NavigationStack(path: $path) {
                     ChatListScreen(session: session, archived: false)
                         .chatRoutes(session: session)
                 }
