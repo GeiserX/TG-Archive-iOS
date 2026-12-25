@@ -42,8 +42,7 @@ final class ChatScreenTests: DemoTestCase {
         openChat(titled: "Weekend Hikers")
         // A chat row beside it on an iPad can say it too, after the chat's name.
         let voice = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Voice message'")).firstMatch
-        for _ in 0..<8 where !(voice.exists && voice.isHittable) { app.swipeDown() }
-        XCTAssertTrue(voice.isHittable, "no voice message on screen")
+        XCTAssertTrue(scrollThreadClear(downTo: voice), "no voice message clear of the bars")
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         let atRest = voice.screenshot().pngRepresentation
         RunLoop.current.run(until: Date().addingTimeInterval(1))

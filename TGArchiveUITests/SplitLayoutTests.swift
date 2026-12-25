@@ -224,8 +224,7 @@ final class SplitLayoutTests: DemoTestCase {
 
     /// Forms keep a readable width on a wide screen instead of running edge to edge.
     func testFormsKeepAReadableWidth() throws {
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let app = XCUIApplication.english()
         self.app = app
         app.launch()
         app.signOutIfSignedIn()

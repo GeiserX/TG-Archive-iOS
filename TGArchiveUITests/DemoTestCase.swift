@@ -35,8 +35,7 @@ class DemoTestCase: XCTestCase {
             throw XCTSkip("TGARCHIVE_DEMO_URL is not set; start the demo with scripts/demo-server.sh")
         }
         demoURL = url
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let app = XCUIApplication.english()
         self.app = app
         addTeardownBlock { @MainActor in
             // A fresh launch leaves whatever screen a failure stopped on, then the session is ended.
@@ -49,8 +48,7 @@ class DemoTestCase: XCTestCase {
 
     /// Opens the archive bundled in the app with "Try the Demo". It needs no demo server.
     func startDemo(file: StaticString = #filePath, line: UInt = #line) {
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let app = XCUIApplication.english()
         self.app = app
         app.launch()
         app.signOutIfSignedIn()
@@ -185,6 +183,49 @@ class DemoTestCase: XCTestCase {
         field.value(forKey: "hasKeyboardFocus") as? Bool ?? false
     }
 
+    /// The frames of the navigation bars and the tabs.
+    private var bars: [CGRect] {
+        let tabBar = app.tabBars.firstMatch
+        let tabs = tabBar.exists ? [tabBar.frame] : (0..<3).map { tab($0) }.filter(\.exists).map(\.frame)
+        return tabs + app.navigationBars.allElementsBoundByIndex.map(\.frame)
+    }
+
+    /// All of the element is on screen, under the bars at the top and over those at the bottom. `isHittable` alone is also
+    /// true for a row that rests behind the navigation bar, or above it, and the tap then misses the row.
+    func isClearOfTheBars(_ target: XCUIElement) -> Bool {
+        guard target.exists else { return false }
+        let frame = target.frame
+        let window = app.windows.firstMatch.frame
+        // On an iPad the bar of the other column does not count.
+        let beside = bars.filter { !$0.isEmpty && $0.minX < frame.maxX && $0.maxX > frame.minX }
+        return !frame.isEmpty && window.contains(frame) && target.isHittable
+            && beside.allSatisfy { $0.midY < window.midY ? frame.minY >= $0.maxY : frame.maxY <= $0.minY }
+    }
+
+    /// Swipes down (towards older messages) until `target` is there, then drags it clear of the bars. A swipe stops
+    /// somewhere else each time, so the last part is a drag that holds at its end and moves the thread no further.
+    func scrollThreadClear(downTo target: XCUIElement, attempts: Int = 12) -> Bool {
+        for _ in 0..<attempts {
+            if isClearOfTheBars(target) { return true }
+            let window = app.windows.firstMatch.frame
+            guard target.exists, target.frame.intersects(window) else {
+                app.scrollViews.firstMatch.swipeDown()
+                continue
+            }
+            dragThread(down: (window.midY - target.frame.midY) / window.height)
+        }
+        return isClearOfTheBars(target)
+    }
+
+    /// Drags the thread down by a share of the screen's height, up with a negative one, 0.4 at most. It holds at the end,
+    /// so the thread does not fling on.
+    func dragThread(down share: CGFloat) {
+        let way = min(max(share, -0.4), 0.4)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 - way / 2))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 + way / 2))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+    }
+
     /// Swipes down (towards older messages) until `target` is on screen.
     @discardableResult
     func scrollThread(downUntil target: XCUIElement, attempts: Int = 20) -> Bool {
@@ -266,9 +307,7 @@ class DemoTestCase: XCTestCase {
         let photos = thread.buttons.matching(NSPredicate(format: "label == 'Photo'"))
         func clearFrame() -> CGRect? {
             let viewport = thread.frame.intersection(window.frame)
-            let tabBar = app.tabBars.firstMatch
-            let tabs = tabBar.exists ? [tabBar.frame] : (0..<3).map { tab($0) }.filter(\.exists).map(\.frame)
-            let bars = tabs + app.navigationBars.allElementsBoundByIndex.map(\.frame)
+            let bars = self.bars
             for photo in photos.allElementsBoundByIndex {
                 let frame = photo.frame
                 if !frame.isEmpty, viewport.contains(frame), !bars.contains(where: { $0.intersects(frame) }),
@@ -302,6 +341,20 @@ class DemoTestCase: XCTestCase {
 }
 
 extension XCUIApplication {
+    /// The app in English, not launched yet.
+    static func english() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.keepLogOutOfTheTest()
+        return app
+    }
+
+    /// xcodebuild copies the app's log to stderr. XCTest looks for elements on the app's main thread and logs there, so on
+    /// a busy Mac the app stood still for seconds while it wrote.
+    func keepLogOutOfTheTest() {
+        launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
+    }
+
     /// The Chats (0), Search (1) or Settings (2) tab. An iPhone shows them in a tab bar, found by position, since
     /// a launch without the English arguments may be in Spanish. An iPad shows them at the top, where they are
     /// not a tab bar but plain buttons, found by their English or Spanish name.
