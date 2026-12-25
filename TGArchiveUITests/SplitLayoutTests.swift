@@ -5,6 +5,9 @@ import Vision
 /// iPad only: CI and scripts/mini-test.sh run it on an iPad simulator and leave it out on an iPhone. An
 /// iPhone-only build runs on an iPad in a phone-sized window, and every test here fails there.
 final class SplitLayoutTests: DemoTestCase {
+    /// Whether the search field had the keyboard, at each step of the last hit opened.
+    private var focusTrace: [String] = []
+
     override func setUpWithError() throws {
         try super.setUpWithError()
         XCUIDevice.shared.orientation = .portrait
@@ -123,14 +126,31 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(chatRow("Weekend Hikers").waitForExistence(timeout: 10))
     }
 
-    /// A search hit opens beside the results, at its message, and stays there when the window changes width.
+    /// A search hit opens beside the results, at its message, and stays there when the window changes width. The
+    /// keyboard closes for it, and the search stays as it was: the field opens it again, and another hit closes it.
     func testSearchHitOpensBesideTheResults() throws {
         // Without Return, which closes the keyboard by itself.
-        let (hit, anchor) = try openSearchHit(typing: "trailhead")
-        XCTAssertTrue(becomesCentred(anchor),
-                      "\(anchor.identifier) is not in the middle of the thread: \(placement(of: anchor))")
-        XCTAssertFalse(hasFocus(app.searchFields.firstMatch), "the keyboard stays open over the chat")
+        let (hit, first) = try openSearchHit(typing: "trailhead")
+        XCTAssertTrue(becomesCentred(first),
+                      "\(first.identifier) is not in the middle of the thread: \(placement(of: first))")
+        assertKeyboardClosed(after: hit)
         XCTAssertTrue(hit.isHittable, "the results left the screen when the hit opened")
+        let field = app.searchFields.firstMatch
+        XCTAssertEqual(field.value as? String, "trailhead", "the search lost its word")
+
+        field.tap()
+        XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard any more")
+        // The next hit in the same chat: a new thread at another message.
+        let chat = hit.identifier.split(separator: ".").dropLast().joined(separator: ".")
+        let second = elements(prefixed: chat + ".").element(boundBy: 1)
+        let secondMessage = try open(second)
+        XCTAssertTrue(becomesCentred(secondMessage),
+                      "\(secondMessage.identifier) is not in the middle of the thread: \(placement(of: secondMessage))")
+        assertKeyboardClosed(after: second)
+
+        let anchor = try open(hit)
+        XCTAssertTrue(becomesCentred(anchor),
+                      "\(anchor.identifier) is not in the middle on its second visit: \(placement(of: anchor))")
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             rotate(to: orientation)
             XCTAssertTrue(becomesCentred(anchor),
@@ -246,12 +266,31 @@ final class SplitLayoutTests: DemoTestCase {
         field.typeText(text)
         let hit = elements(prefixed: "search.row.").firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 10), "the demo search found nothing")
+        return (hit, try open(hit))
+    }
+
+    /// Taps a hit and returns its message in the thread. Notes whether the search field has the keyboard on the way.
+    private func open(_ hit: XCUIElement) throws -> XCUIElement {
         // search.row.<chat ref>.<message id>; a ref never holds a dot.
         let messageID = try XCTUnwrap(hit.identifier.split(separator: ".").last)
+        let field = app.searchFields.firstMatch
+        focusTrace = ["before the tap: \(hasFocus(field))"]
         hit.tap()
+        focusTrace.append("after it: \(hasFocus(field))")
         let message = element("message.\(messageID)")
         XCTAssertTrue(message.waitForExistence(timeout: 10), "the hit did not open")
-        return (hit, message)
+        focusTrace.append("with the message there: \(hasFocus(field))")
+        return message
+    }
+
+    /// Checks that the field has let go of the keyboard. The trace says which way it failed: false before a last
+    /// true means that iOS gave the focus back. True all along means that nothing closed it, or that the focus was back
+    /// before the first look. A row that is not selected means that the app did not take the tap as a hit that opened.
+    private func assertKeyboardClosed(after hit: XCUIElement, line: UInt = #line) {
+        let isOpen = hasFocus(app.searchFields.firstMatch)
+        XCTAssertFalse(isOpen, "the keyboard stays open over the chat. Focus in the search field, "
+            + (focusTrace + ["with the message in place: \(isOpen)", "row selected: \(hit.isSelected)"]).joined(separator: ", "),
+            line: line)
     }
 
     private func chatRow(_ title: String) -> XCUIElement {
@@ -260,7 +299,7 @@ final class SplitLayoutTests: DemoTestCase {
 
     /// The thread places its message again once the rows rewrap, so give it a moment. Centred means fully on
     /// screen with its middle in the middle half of the thread, clear of the edges and the Jump to Latest button.
-    private func becomesCentred(_ message: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+    private func becomesCentred(_ message: XCUIElement, timeout: TimeInterval = 10) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
             if isCentred(message) { return true }
@@ -270,11 +309,18 @@ final class SplitLayoutTests: DemoTestCase {
     }
 
     private func isCentred(_ message: XCUIElement) -> Bool {
-        guard message.exists, message.isHittable else { return false }
+        // Asked last, and only of a message at rest in the middle: `isHittable` fails the test by itself, instead of
+        // answering false, for an element whose frame leaves nothing to tap, as while the thread still places it.
+        guard message.exists, let frame = centredFrame(of: message), frame == message.frame else { return false }
+        return message.isHittable
+    }
+
+    private func centredFrame(of message: XCUIElement) -> CGRect? {
         let thread = threadFrame(of: message)
         let frame = message.frame
-        return frame.minY >= thread.minY && frame.maxY <= thread.maxY
+        let isCentred = !frame.isEmpty && frame.minY >= thread.minY && frame.maxY <= thread.maxY
             && frame.midY >= thread.minY + thread.height / 4 && frame.midY <= thread.maxY - thread.height / 4
+        return isCentred ? frame : nil
     }
 
     private func threadFrame(of message: XCUIElement) -> CGRect {

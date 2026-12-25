@@ -27,6 +27,9 @@ struct ChatSplitView<Sidebar: View>: View {
         }
         .navigationSplitViewStyle(.balanced)
         .environment(\.selectedChat, navigation.detail)
+        .environment(\.openChat) { route in
+            sidebarPath.wrappedValue = navigation.sidebarPath + [route]
+        }
         .environment(\.closeChat) {
             navigation.closeDetail()
             compactColumn = .sidebar
