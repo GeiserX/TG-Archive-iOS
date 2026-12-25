@@ -5,22 +5,25 @@ import SwiftUI
 /// It loads in `.task(id:)`, so a cell scrolled away cancels its download, and it asks the session's
 /// `MediaLoader`, which revalidates with the server on every load. The placeholder gets the failure, nil
 /// while loading, so a cell can show the downloads-off or missing tile. A picture that was shown stays when the server
-/// is slow or fails; one that the server refuses goes.
+/// is slow or fails; one that the server refuses goes, an avatar in every view that shows it (`ShownAvatars`).
 struct RemoteImage<Content: View, Placeholder: View>: View {
     let endpoint: Endpoint
     /// The long side, in pixels, to decode to.
     let maxPixelSize: Int
+    /// The most bytes a file in a thread may take. With it, Low Data Mode loads nothing.
+    var limit: Int?
     private let content: (Image) -> Content
     private let placeholder: (MediaFailure?) -> Placeholder
 
     @Environment(SessionStore.self) private var store: SessionStore?
-    @State private var loaded: (endpoint: Endpoint, image: UIImage)?
+    @State private var loaded: (endpoint: Endpoint, image: UIImage, refusals: Int)?
     @State private var failure: MediaFailure?
 
-    init(endpoint: Endpoint, maxPixelSize: Int = 1200,
+    init(endpoint: Endpoint, maxPixelSize: Int = 1200, limit: Int? = nil,
          @ViewBuilder content: @escaping (Image) -> Content,
          @ViewBuilder placeholder: @escaping (MediaFailure?) -> Placeholder) {
         self.endpoint = endpoint
+        self.limit = limit
         self.maxPixelSize = maxPixelSize
         self.content = content
         self.placeholder = placeholder
@@ -33,23 +36,26 @@ struct RemoteImage<Content: View, Placeholder: View>: View {
     }
 
     var body: some View {
+        let turns = loader?.avatars.turns(of: endpoint) ?? .init()
         Group {
-            if let loaded, loaded.endpoint == endpoint {
+            if let loaded, loaded.endpoint == endpoint, loaded.refusals == turns.refusals {
                 content(Image(uiImage: loaded.image))
-            } else if failure?.isPassing ?? true, let shown = loader?.shownAvatar(endpoint) {
+            } else if let shown = loader?.shownAvatar(endpoint) {
                 content(Image(uiImage: shown))
             } else {
                 placeholder(failure)
             }
         }
-        .task(id: Load(id: endpoint, maxPixelSize: maxPixelSize)) {
+        .task(id: Load(id: endpoint, maxPixelSize: maxPixelSize, returns: turns.returns)) {
             failure = nil
             guard let loader else { return }
+            // From before the request: a refusal that comes meanwhile also covers this picture.
+            let refusals = loader.avatars.turns(of: endpoint).refusals
             do {
-                let image = try await loader.image(for: endpoint, maxPixelSize: maxPixelSize)
+                let image = try await loader.image(for: endpoint, maxPixelSize: maxPixelSize, limit: limit)
                 // Cancelled for a replaced file, it can still end after the new one's load.
                 guard !Task.isCancelled else { return }
-                loaded = (endpoint, image)
+                loaded = (endpoint, image, refusals)
             } catch {
                 let mapped = error as? MediaFailure ?? .failed(APIError.from(transport: error))
                 guard !mapped.isCancellation, !Task.isCancelled else { return }
@@ -70,6 +76,8 @@ struct RemoteImage<Content: View, Placeholder: View>: View {
 private struct Load<ID: Equatable>: Equatable {
     let id: ID
     let maxPixelSize: Int
+    /// An avatar that the server gives again loads again everywhere.
+    var returns = 0
 }
 
 /// Whether a picture's place holds words instead (`MediaStatusTile`), so the time goes under it, not on them.

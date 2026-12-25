@@ -48,8 +48,9 @@ actor MediaLoader {
     nonisolated let files: FileStore
     private let sessionEnded: SessionEnded
     private let images = NSCache<NSString, UIImage>()
-    /// The avatars shown so far, by route, for a view that shows one again while the server is slow or fails.
-    private nonisolated let avatars = Mutex(NSCache<NSString, UIImage>())
+    nonisolated let avatars = ShownAvatars()
+    /// Counts the loads, so an avatar's answers can be put in the order of their requests.
+    private var starts = 0
     private var inFlight: [String: Flight] = [:]
     /// Originals run a few at a time, so a thread full of photos cannot fill the memory with their files.
     static let originalsAtOnce = 3
@@ -67,41 +68,17 @@ actor MediaLoader {
         self.files = files
         self.sessionEnded = sessionEnded
         images.countLimit = 300
-        avatars.withLock { $0.countLimit = 300 }
         // Photos decode to the size of their cell, a few megabytes each.
         images.totalCostLimit = 160 * 1024 * 1024
     }
 
-    /// The image at a media route, decoded to at most `maxPixelSize` pixels on its long side.
-    func image(for endpoint: Endpoint, maxPixelSize: Int) async throws(MediaFailure) -> UIImage {
-        do {
-            return try await image(for: endpoint, maxPixelSize: maxPixelSize, limit: nil)
-        } catch {
-            if endpoint.isAvatar, !error.isPassing { avatars.withLock { $0.removeObject(forKey: Self.key(endpoint)) } }
-            throw error
-        }
-    }
-
     /// The avatar at this route as it was last shown, at once. The caller still asks the server.
-    nonisolated func shownAvatar(_ endpoint: Endpoint) -> UIImage? {
-        guard endpoint.isAvatar else { return nil }
-        return avatars.withLock { $0.object(forKey: Self.key(endpoint)) }
-    }
+    @MainActor func shownAvatar(_ endpoint: Endpoint) -> UIImage? { avatars.image(at: endpoint) }
 
-    private nonisolated static func key(_ endpoint: Endpoint) -> NSString { endpoint.pathSegments.joined(separator: "/") as NSString }
-
-    /// Keeps the larger of two sizes: the header's is smaller than the list's.
-    private func remember(_ image: UIImage, at endpoint: Endpoint) {
-        guard endpoint.isAvatar else { return }
-        avatars.withLock {
-            let shown = $0.object(forKey: Self.key(endpoint))
-            if shown.map({ $0.longSide <= image.longSide }) ?? true { $0.setObject(image, forKey: Self.key(endpoint)) }
-        }
-    }
-
-    /// With a `limit` the app loads the file on its own, not because someone opened it: the transfer stops at that
-    /// many bytes, and does not run in Low Data Mode.
-    private func image(for endpoint: Endpoint, maxPixelSize: Int, limit: Int?) async throws(MediaFailure) -> UIImage {
+    /// The image at a media route, decoded to at most `maxPixelSize` pixels on its long side. With a `limit` the app
+    /// loads the file on its own, not because someone opened it: the transfer stops at that many bytes, and does not
+    /// run in Low Data Mode.
+    func image(for endpoint: Endpoint, maxPixelSize: Int, limit: Int? = nil) async throws(MediaFailure) -> UIImage {
         if ended { throw .failed(.transport(.cancelled)) }
         var request = client.request(for: endpoint)
         if limit != nil { request.allowsConstrainedNetworkAccess = false }
@@ -112,20 +89,32 @@ actor MediaLoader {
         if let existing = inFlight[key], let joined = existing.join() {
             (flight, place) = (existing, joined)
         } else {
+            starts += 1
+            let start = starts
             // Isolated to this actor; the fetch and the decode hop off it.
             let task = Task<UIImage, any Error> { [request] in
-                let (data, etag) = try await Self.fetch(request, for: endpoint, client: self.client, limit: limit)
-                let cacheKey = etag.map { "\(key)#\($0)" as NSString }
-                if let cacheKey, let image = self.images.object(forKey: cacheKey) {
-                    self.remember(image, at: endpoint)
+                do {
+                    let (data, etag) = try await Self.fetch(request, for: endpoint, client: self.client, limit: limit)
+                    let cacheKey = etag.map { "\(key)#\($0)" as NSString }
+                    let image: UIImage
+                    if let cacheKey, let decoded = self.images.object(forKey: cacheKey) {
+                        image = decoded
+                    } else {
+                        image = try await Self.decode(data, maxPixelSize: maxPixelSize)
+                        // A purge during the decode emptied the cache; it stays empty.
+                        try Task.checkCancellation()
+                        if let cacheKey { self.images.setObject(image, forKey: cacheKey, cost: image.decodedBytes) }
+                    }
+                    if endpoint.isAvatar,
+                       let refusal = await self.avatars.loaded(image, etag: etag, at: endpoint, start: start) { throw refusal }
                     return image
+                } catch {
+                    let failure = Self.mapped(error)
+                    if endpoint.isAvatar, !failure.isPassing {
+                        await self.avatars.refused(failure, at: endpoint, start: start)
+                    }
+                    throw error
                 }
-                let image = try await Self.decode(data, maxPixelSize: maxPixelSize)
-                // A purge during the decode emptied the cache; it stays empty.
-                try Task.checkCancellation()
-                if let cacheKey { self.images.setObject(image, forKey: cacheKey, cost: image.decodedBytes) }
-                self.remember(image, at: endpoint)
-                return image
             }
             (flight, place) = Flight.start(task)
             inFlight[key] = flight
@@ -219,34 +208,38 @@ actor MediaLoader {
         }
     }
 
-    /// Drops every decoded image and cancels every load, the originals still waiting for a turn too.
-    func purge() {
+    /// Drops every decoded image and cancels every load, the originals still waiting for a turn too. Avatars that the
+    /// server refused are asked for again.
+    func purge() async {
         purges += 1
         for waiting in originalsWaiting { waiting.turn.resume(returning: false) }
         originalsWaiting = []
         for flight in inFlight.values { flight.task.cancel() }
         inFlight = [:]
         images.removeAllObjects()
-        avatars.withLock { $0.removeAllObjects() }
+        await avatars.clear(through: starts)
     }
 
     /// Purges, and loads nothing more. The first thing a sign-out does.
-    func end() {
+    func end() async {
         ended = true
-        purge()
+        await purge()
     }
 
     /// Maps a load error, and tells the session store once a 401 arrives.
     private func failure(from error: any Error) async -> MediaFailure {
-        let mapped: MediaFailure
-        switch error {
-        case let error as MediaFailure: mapped = error
-        case let error as APIError: mapped = MediaFailure(error)
-        case is CancellationError: mapped = .failed(.transport(.cancelled))
-        default: mapped = .failed(APIError.from(transport: error))
-        }
+        let mapped = Self.mapped(error)
         if mapped == .sessionEnded { await sessionEnded(client) }
         return mapped
+    }
+
+    private static func mapped(_ error: any Error) -> MediaFailure {
+        switch error {
+        case let error as MediaFailure: error
+        case let error as APIError: MediaFailure(error)
+        case is CancellationError: .failed(.transport(.cancelled))
+        default: .failed(APIError.from(transport: error))
+        }
     }
 
     /// The bytes of a media route and the `ETag` they were served with, through the session's HTTP cache.

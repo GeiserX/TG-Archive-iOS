@@ -65,4 +65,64 @@ struct AvatarTests {
         await loader.purge()
         #expect(loader.shownAvatar(Self.avatar) == nil)
     }
+
+    @Test("One that a view saw refused goes from every view, and comes back in all of them with the access")
+    func refusedElsewhere() async throws {
+        let server = MockServer { _ in Self.png }
+        let (store, _) = try await signedIn(server)
+        let first = try screen(store)
+        #expect(await first.wait { $0.element("picture") != nil })
+        server.respond { _ in .init(status: 403) }
+        let second = try screen(store, pixels: 60)
+        #expect(await second.wait { $0.element("letters, failed") != nil })
+        #expect(await first.wait { $0.element("picture") == nil }, "the other view keeps it")
+
+        server.respond { _ in Self.png }
+        let third = try screen(store, pixels: 80)
+        #expect(await third.wait { $0.element("picture") != nil })
+        let asked = { server.requests(to: "/media/avatar/r").count }
+        #expect(await first.wait { $0.element("picture") != nil })
+        #expect(await second.wait { $0.element("picture") != nil })
+        // Its first view, the refusal, the third view, and then every view for itself. Two of one size share a request.
+        #expect(await first.wait { _ in asked() >= 5 }, "a view shows its old copy without asking")
+    }
+
+    @Test("An answer to an older request does not bring back one that was refused since")
+    func lateAnswer() async throws {
+        let gate = MockServer.Gate()
+        let server = MockServer { _ in
+            var late = Self.png
+            late.gate = gate
+            return late
+        }
+        let (_, loader) = try await signedIn(server)
+        let old = Task { try await loader.image(for: Self.avatar, maxPixelSize: 100) }
+        for _ in 0..<2000 where server.requests(to: "/media/avatar/r").isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        server.respond { _ in .init(status: 403) }
+        await #expect(throws: MediaFailure.downloadsOff) { try await loader.image(for: Self.avatar, maxPixelSize: 40) }
+        gate.open()
+        await #expect(throws: MediaFailure.downloadsOff) { try await old.value }
+        #expect(loader.shownAvatar(Self.avatar) == nil)
+    }
+
+    @Test("A new picture replaces a larger old one")
+    func newPicture() async throws {
+        let server = MockServer { _ in Self.png }
+        let (_, loader) = try await signedIn(server)
+        _ = try await loader.image(for: Self.avatar, maxPixelSize: 100)
+        server.respond { _ in .init(headers: ["Content-Type": "image/png", "ETag": "\"2\""], body: pngData(width: 200, height: 200)) }
+        _ = try await loader.image(for: Self.avatar, maxPixelSize: 40)
+        #expect(loader.shownAvatar(Self.avatar)?.longSide == 40)
+    }
+
+    @Test("Clearing the cache asks again for one that was refused")
+    func clearedRefusal() async throws {
+        let server = MockServer { _ in .init(status: 403) }
+        let (store, loader) = try await signedIn(server)
+        let view = try screen(store)
+        #expect(await view.wait { $0.element("letters, failed") != nil })
+        server.respond { _ in Self.png }
+        await loader.purge()
+        #expect(await view.wait { $0.element("picture") != nil })
+    }
 }
