@@ -3,7 +3,8 @@ import Observation
 
 /// One thread's pages. It opens at the newest page, or at an anchor (a search hit) with the messages before
 /// it, then pages older with the date-and-id cursor and, after an anchor, newer by id. One load runs at a
-/// time, inside the caller's task, so leaving the screen cancels it.
+/// time and ends with the caller's task, so leaving the screen cancels it. Only the jump to the newest page does not
+/// wait for its turn: it calls off the load in flight.
 @MainActor @Observable
 final class ChatThreadModel {
     enum Direction: Equatable, Sendable {
@@ -29,6 +30,7 @@ final class ChatThreadModel {
     @ObservationIgnored let client: APIClient
     /// Told about a 401, the only error that leaves the screen. The view points it at `SessionStore`.
     @ObservationIgnored var sessionEnded: @MainActor (APIClient) async -> Void
+    @ObservationIgnored private var flight: Task<Void, Never>?
     @ObservationIgnored private var failed: Direction?
     @ObservationIgnored private var retriedAt: ContinuousClock.Instant?
 
@@ -55,26 +57,34 @@ final class ChatThreadModel {
 
     /// The page before the oldest message, when the server has one. The page that came waits for `ready` before it
     /// joins the window.
-    func loadOlder(when ready: () async -> Void = {}) async {
+    func loadOlder(when ready: @escaping @MainActor () async -> Void = {}) async {
         guard loaded, window.hasOlder, loading == nil, error == nil else { return }
         await load(.older, when: ready)
     }
 
     /// The page after the newest message, in a thread opened at an anchor. When some of it goes above the last message,
     /// it waits for `ready` too.
-    func loadNewer(when ready: () async -> Void = {}) async {
+    func loadNewer(when ready: @escaping @MainActor () async -> Void = {}) async {
         guard loaded, window.hasNewer, loading == nil, error == nil else { return }
         await load(.newer, when: ready)
     }
 
-    /// Leaves an anchored thread for the newest page.
+    /// Leaves an anchored thread for the newest page. A page still on its way belongs to the thread it leaves, so that
+    /// load is called off and adds nothing.
     func jumpToLatest() async {
-        guard loading == nil else { return }
+        while let flight {
+            flight.cancel()
+            await flight.value
+        }
+        guard !Task.isCancelled else { return }
         await load(.first, newest: true)
     }
 
     /// The load that failed is the page above.
     var olderFailed: Bool { error != nil && failed == .older }
+
+    /// The load that failed is the jump to the newest page.
+    var jumpFailed: Bool { error != nil && failed == .first && loaded }
 
     /// Clears the error, so the spinner above asks again. When that fails at once, the error waits long enough for the
     /// spinner to be seen.
@@ -83,18 +93,27 @@ final class ChatThreadModel {
         retriedAt = .now
     }
 
-    /// Repeats the load that failed. The error stays until the answer.
-    func retry() async {
+    /// Repeats the load that failed. The error stays until the answer. A page waits for `ready` as the first time.
+    func retry(when ready: @escaping @MainActor () async -> Void = {}) async {
         guard loading == nil else { return }
-        let direction = failed ?? .first
-        await load(direction)
+        await load(failed ?? .first, when: ready)
     }
 
     // MARK: - Loading
 
-    private func load(_ direction: Direction, newest: Bool = false, when ready: () async -> Void = {}) async {
+    private func load(_ direction: Direction, newest: Bool = false,
+                      when ready: @escaping @MainActor () async -> Void = {}) async {
         loading = direction
-        defer { loading = nil }
+        let task = Task { await fetch(direction, newest: newest, when: ready) }
+        flight = task
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
+    private func fetch(_ direction: Direction, newest: Bool, when ready: @MainActor () async -> Void) async {
+        defer {
+            loading = nil
+            flight = nil
+        }
         do {
             switch direction {
             case .first:

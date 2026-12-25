@@ -69,7 +69,8 @@ struct MessageWindowTests {
         #expect(window.takesAmong([try ThreadFixture.plain(9, date: "2026-10-01T09:00:00")]))
         #expect(!window.takesAmong([try ThreadFixture.plain(9, date: "2026-10-01T12:00:00")]))
         #expect(!window.takesAmong([try ThreadFixture.plain(3, date: "2026-10-01T10:00:00")]), "it is held already")
-        #expect(!window.takesAmong([]) && !MessageWindow().takesAmong([try ThreadFixture.plain(9, date: "2026-10-01T11:00:00")]))
+        #expect(!window.takesAmong([]))
+        #expect(!MessageWindow().takesAmong([try ThreadFixture.plain(9, date: "2026-10-01T11:00:00")]))
     }
 
     @Test("The older cursor is the oldest message's date and id; the newer one the highest id")
@@ -239,6 +240,37 @@ struct ChatThreadModelTests {
         #expect(!model.window.hasNewer)
         #expect(model.window.messages.last?.id == 1275)
         #expect(model.window.messages.first?.id == 1231)
+    }
+
+    /// `placing`: the page has come and waits for the thread to rest.
+    @Test("Jump to latest calls off the page on its way, which then adds nothing", arguments: [false, true])
+    func jumpDuringALoad(placing: Bool) async throws {
+        server.respond { request in
+            var response = Self.archive(request)
+            if request.query["after_id"] != nil, !placing { response.delay = 2 }
+            return response
+        }
+        let model = model(anchor: 1255)
+        await model.open()
+        var isPlacing = false
+        let page = Task {
+            await model.loadNewer {
+                isPlacing = true
+                while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+            }
+        }
+        for _ in 0..<200 where placing ? !isPlacing : server.requests(to: Self.messagesPath).count < 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(model.loading == .newer)
+        await model.jumpToLatest()
+        #expect(!model.window.hasNewer)
+        #expect(model.window.messages.map(\.id).min() == 1231 && model.window.messages.last?.id == 1275)
+        #expect(model.loading == nil && model.error == nil)
+        let window = model.window
+        page.cancel()
+        await page.value
+        #expect(model.window == window)
     }
 
     @Test("A 404 marks the chat gone; a 401 ends the session once and shows no error")

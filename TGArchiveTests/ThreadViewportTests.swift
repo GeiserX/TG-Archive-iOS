@@ -90,6 +90,16 @@ struct OlderPagePinTests {
         #expect(!pin.isBack(row(1)))
     }
 
+    @Test("A row is on screen while some of it is in view")
+    func isOnScreen() {
+        let pin = OlderPagePin()
+        #expect(!pin.isOnScreen(1))
+        for (top, isSeen) in [(-100.0, false), (-99, true), (699, true), (700, false)] {
+            pin.measure(1, at: row(1, top: top), layout: 0)
+            #expect(pin.isOnScreen(1) == isSeen, "at \(top)")
+        }
+    }
+
     @Test("A new scroll view starts with no row, and the old one is not heard")
     func layouts() {
         let pin = OlderPagePin()

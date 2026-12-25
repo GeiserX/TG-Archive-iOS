@@ -21,6 +21,8 @@ struct ChatView: View {
     @State private var onScreen: [Int] = []
     @State private var layout = ThreadLayout()
     @State private var pin = OlderPagePin()
+    /// The way to the newest message, from the tap until the thread is there. Nothing else scrolls the thread meanwhile.
+    @State private var jump: Task<Void, Never>?
     /// The thread cannot scroll up any further.
     @State private var isAtTop = false
     /// The newest message is more than a screen below.
@@ -212,11 +214,11 @@ struct ChatView: View {
     }
 
     /// The rows that can hold the thread's place while a page comes in, best first, each by its last message. A search
-    /// hit nobody scrolled away from holds it itself. Else the top rows do for a page above, and for one that can go
+    /// hit on screen that nobody scrolled away from holds it itself. Else the top rows do for a page above, and for one that can go
     /// anywhere the rows on screen, from the middle out.
     private func pinCandidates(forPageAbove: Bool) -> [Int] {
         let rows = model.window.rows(noDownload: context.noDownload)
-        let hit = userScrolled ? nil : model.anchor.flatMap { anchor in rows.first { $0.contains(anchor) } }
+        let hit = userScrolled ? nil : model.anchor.flatMap { anchor in rows.first { $0.contains(anchor) && pin.isOnScreen($0.last.id) } }
         let shown = rows.filter { onScreen.contains($0.id) }.map(\.last.id)
         let fromTheMiddle = shown.indices.sorted { abs($0 - shown.count / 2) < abs($1 - shown.count / 2) }.map { shown[$0] }
         return [hit?.last.id].compactMap(\.self) + (forPageAbove ? topRows(rows) + fromTheMiddle : fromTheMiddle + topRows(rows))
@@ -253,7 +255,7 @@ struct ChatView: View {
     /// an album exists only once its row is drawn, so the first pass goes to the row. A caption goes below the
     /// middle, so its photos show above it.
     private func place(_ id: Int) async {
-        for pass in 0..<8 {
+        for pass in 0..<8 where jump == nil {
             if pass > 0, let part = model.window.albumPart(of: id, noDownload: context.noDownload) {
                 scroller?.scrollTo(part, anchor: part == .caption(id) ? UnitPoint(x: 0.5, y: 0.75) : .center)
             } else {
@@ -279,7 +281,31 @@ struct ChatView: View {
     /// Repeats the load that failed. A page above comes only through its spinner, which keeps the thread's place and
     /// asks again once the error is gone: at once when it is on screen, else when the user scrolls up to it.
     private func retry() async {
-        if model.olderFailed { model.forgetError() } else { await model.retry() }
+        if model.olderFailed {
+            model.forgetError()
+        } else if model.jumpFailed {
+            jumpToLatest()
+            await jump?.value
+        } else {
+            await loadNewer { await model.retry(when: $0) }
+        }
+    }
+
+    /// Goes to the newest message, whatever is on its way: a page of the thread it leaves is called off, and one above
+    /// the newest messages waits. When the newest page does not come, the thread stays where it is, under the error.
+    private func jumpToLatest() {
+        jump?.cancel()
+        pin.held = nil
+        jump = Task {
+            if model.window.hasNewer { await model.jumpToLatest() }
+            if !Task.isCancelled, !model.window.hasNewer {
+                // The way back to a search hit ends here: a turn of the device keeps the end.
+                userScrolled = true
+                await pinNewest()
+            }
+            // A second tap has put its own here.
+            if !Task.isCancelled { jump = nil }
+        }
     }
 
     /// Loads the page above. `keepPlace` puts the thread back where it was once the page is in.
@@ -297,9 +323,9 @@ struct ChatView: View {
         if olderEdge == edge { pin.held = nil }
     }
 
-    /// A scroll in motion ignores `scrollTo`, so the page waits for it to rest.
+    /// A scroll in motion ignores `scrollTo`, so the page waits for it to rest, and for a jump to end.
     private func holdPlace(forPageAbove: Bool) async {
-        while !pin.isStill && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(30)) }
+        while !pin.isStill || jump != nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(30)) }
         if !Task.isCancelled { pin.hold(pinCandidates(forPageAbove: forPageAbove)) }
     }
 
@@ -321,10 +347,11 @@ struct ChatView: View {
         Task {
             for pass in 0..<10 {
                 try? await Task.sleep(for: .milliseconds(30))
-                guard pin.isResting, pass < 3 || !pin.isBack(row) else { break }
+                // A jump lets go of the row, and then this must not scroll back to it.
+                guard pin.held == row, pin.isResting, pass < 3 || !pin.isBack(row) else { break }
                 putBack(row)
             }
-            pin.held = nil
+            if pin.held == row { pin.held = nil }
         }
     }
 
@@ -338,13 +365,18 @@ struct ChatView: View {
     /// Loads the page below, after any request a replaced scroll view left running. Some of it can belong above what is
     /// on screen (`MessageWindow.takesAmong`), and then the thread keeps its place as for a page above.
     private func loadNewer() async {
+        await loadNewer { await model.loadNewer(when: $0) }
+    }
+
+    /// The same for a first try and for Retry, which load through different doors of the model.
+    private func loadNewer(through load: (@escaping @MainActor () async -> Void) async -> Void) async {
         while model.loading != nil || pin.held != nil {
             try? await Task.sleep(for: .milliseconds(100))
             if Task.isCancelled { return }
         }
         let count = model.window.messages.count
         // Before the first placement nothing has a place to keep.
-        await model.loadNewer { if settled { await holdPlace(forPageAbove: false) } }
+        await load { if settled { await holdPlace(forPageAbove: false) } }
         if model.window.messages.count == count { pin.held = nil }
     }
 
@@ -363,12 +395,7 @@ struct ChatView: View {
     private var jumpButton: some View {
         if model.loaded && (model.window.hasNewer || settled && isFarFromEnd) {
             Button {
-                // The way back to a search hit ends here: a turn of the device keeps the end.
-                userScrolled = true
-                Task {
-                    if model.window.hasNewer { await model.jumpToLatest() }
-                    await pinNewest()
-                }
+                jumpToLatest()
             } label: {
                 Label("chat.jumpToLatest", systemImage: "chevron.down")
                     .font(.subheadline.weight(.semibold))
@@ -462,6 +489,11 @@ final class OlderPagePin {
     }
 
     func height(of message: Int) -> CGFloat? { rows[message]?.height }
+
+    /// Some of the row is in view.
+    func isOnScreen(_ message: Int) -> Bool {
+        rows[message].map { $0.top < $0.viewHeight && $0.top + $0.height > 0 } ?? false
+    }
 
     /// The row's bottom is where it was.
     func isBack(_ row: Row) -> Bool {
