@@ -30,6 +30,8 @@ final class ChatListModel {
     /// Told about a 401, the only error that leaves the screen. The view points it at `SessionStore`.
     @ObservationIgnored var sessionEnded: @MainActor (APIClient) async -> Void
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    /// What Retry repeats: the first page, or the one after the rows.
+    @ObservationIgnored private var firstPageFailed = false
     /// Bumped by every load; an answer for an older one is dropped.
     @ObservationIgnored private var generation = 0
 
@@ -61,10 +63,10 @@ final class ChatListModel {
         await run { generation in await self.loadPage(query, offset: offset, generation: generation) }
     }
 
-    /// After an error: the next page when rows show, else the first. The error stays until the answer.
+    /// After an error: the load that failed again. The error stays until the answer.
     func retry() async {
         let query = appliedQuery ?? Query()
-        if chats.isEmpty {
+        if chats.isEmpty || firstPageFailed {
             await run { generation in await self.loadFirstPage(query, generation: generation) }
         } else {
             let offset = chats.count
@@ -123,6 +125,7 @@ final class ChatListModel {
                 hasMore = false
             }
             appliedQuery = query
+            firstPageFailed = true
             await fail(error as? APIError ?? APIError.from(transport: error))
         }
     }
@@ -137,6 +140,7 @@ final class ChatListModel {
             error = nil
         } catch {
             guard isCurrent(generation) else { return }
+            firstPageFailed = false
             await fail(error)
         }
     }

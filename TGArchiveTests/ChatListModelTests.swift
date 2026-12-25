@@ -166,7 +166,8 @@ struct ChatListModelTests {
         failing.withLock { $0 = false }
         await model.retry()
         #expect(model.error == nil)
-        #expect(server.requests(to: "/api/chats").last?.query["offset"] == "2")
+        // The first page is what failed.
+        #expect(server.requests(to: "/api/chats").last?.query["offset"] ?? "0" == "0")
     }
 
     @Test("A failed new search shows no stale rows")

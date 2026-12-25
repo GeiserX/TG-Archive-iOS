@@ -226,6 +226,7 @@
 "chat.album.position %lld %lld" = "Elemento %lld de %lld";
 "chat.unavailable" = "Este chat ya no está disponible para este acceso";
 "chat.unavailable.ok" = "Aceptar";
+"chat.hit.gone" = "Este mensaje ya no está disponible. El chat se ha abierto en otro.";
 "chat.play" = "Reproducir";
 "chat.transcript" = "Transcripción";
 "chat.transcript.more" = "Ver más";

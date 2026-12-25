@@ -26,10 +26,13 @@ final class ChatThreadModel {
     private(set) var error: APIError?
     /// The server answered 404: the chat is unknown or no longer visible to this login.
     private(set) var isUnavailable = false
+    /// The message to open at is gone, so the thread opened at another one.
+    private(set) var missedAnchor = false
 
     @ObservationIgnored let client: APIClient
     /// Told about a 401, the only error that leaves the screen. The view points it at `SessionStore`.
     @ObservationIgnored var sessionEnded: @MainActor (APIClient) async -> Void
+    @ObservationIgnored private var hasEnded = false
     @ObservationIgnored private var flight: Task<Void, Never>?
     /// What Retry repeats.
     @ObservationIgnored private(set) var failed: Direction?
@@ -108,6 +111,9 @@ final class ChatThreadModel {
         await load(failed, when: ready)
     }
 
+    /// The reader closed the notice about the missing message, or left the place.
+    func forgetMissedAnchor() { missedAnchor = false }
+
     // MARK: - Loading
 
     private func load(_ direction: Direction, newest: Bool = false,
@@ -140,12 +146,14 @@ final class ChatThreadModel {
                     page = try await client.get(endpoint(cursor))
                     try check(page, goesOn: !page.messages.isEmpty)
                 }
+                try checkIsReadable(page)
                 let row = await info
                 guard !Task.isCancelled else { return }
                 if let row { chat = row }
                 window = cursor == .newest
                     ? MessageWindow(newest: page.messages, full: isFull(page))
                     : MessageWindow(anchored: page.messages)
+                if !newest, !loaded, let anchor { missedAnchor = !page.messages.contains { $0.id == anchor } }
                 loaded = true
             case .older:
                 guard let cursor = window.olderCursor else { return }
@@ -153,6 +161,7 @@ final class ChatThreadModel {
                 var next = window
                 next.addOlder(page.messages, full: isFull(page))
                 try check(page, goesOn: next.olderCursor != cursor)
+                try checkIsReadable(page)
                 await ready()
                 guard !Task.isCancelled else { return }
                 window = next
@@ -188,7 +197,7 @@ final class ChatThreadModel {
     private func fail(_ error: APIError, direction: Direction) async {
         switch error {
         case .unauthorized:
-            await sessionEnded(client)
+            await endSession()
         case .notFound:
             isUnavailable = true
             self.error = nil
@@ -198,10 +207,22 @@ final class ChatThreadModel {
         }
     }
 
-    /// The chat's row, for its type and title. Its failure leaves the thread alone; a 401 or a 404 surfaces
-    /// through the messages request made beside it.
+    /// The chat's row, for its type and title. Its failure leaves the thread alone, and a 404 surfaces through the
+    /// messages request made beside it. A 401 ends the session, whichever request gets it.
     private func optionalChat() async -> Chat? {
-        try? await client.get(.chat(ref: ref))
+        do {
+            return try await client.get(.chat(ref: ref))
+        } catch {
+            if error == .unauthorized { await endSession() }
+            return nil
+        }
+    }
+
+    /// Once: the messages and the chat's row can both get the 401.
+    private func endSession() async {
+        guard !hasEnded else { return }
+        hasEnded = true
+        await sessionEnded(client)
     }
 
     /// A page as long as asked may have more behind it. Messages that did not decode still count.
@@ -213,6 +234,11 @@ final class ChatThreadModel {
     /// the same page would come again and hide the rest without a word, so it is an error with Retry.
     private func check(_ page: MessagePage, goesOn: Bool) throws(APIError) {
         if isFull(page), !goesOn { throw .decoding("a full page of messages, \(page.dropped) dropped, moves no cursor") }
+    }
+
+    /// A page of which nothing decodes would pass for an empty chat, or for the start of its history.
+    private func checkIsReadable(_ page: MessagePage) throws(APIError) {
+        if page.messages.isEmpty, page.dropped > 0 { throw .decoding("a page with \(page.dropped) messages, all dropped") }
     }
 
     private func endpoint(_ cursor: MessageCursor) -> Endpoint {

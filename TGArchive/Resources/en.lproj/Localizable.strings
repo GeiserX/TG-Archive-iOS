@@ -226,6 +226,7 @@
 "chat.album.position %lld %lld" = "Item %lld of %lld";
 "chat.unavailable" = "This chat is no longer available to this login";
 "chat.unavailable.ok" = "OK";
+"chat.hit.gone" = "This message is no longer available. The chat opened at another one.";
 "chat.play" = "Play";
 "chat.transcript" = "Transcript";
 "chat.transcript.more" = "Show more";

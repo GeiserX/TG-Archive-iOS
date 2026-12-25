@@ -113,7 +113,8 @@ struct ChatView: View {
         .background { Color.threadBackground.ignoresSafeArea() }
         .overlay { emptyState }
         .overlay(alignment: .bottomTrailing) { jumpButton }
-        .errorBannerOverThread(shownError, retry: retry)
+        .errorBannerOverThread(shownError, notice: settled && model.missedAnchor ? String(localized: "chat.hit.gone") : nil,
+                               closeNotice: { model.forgetMissedAnchor() }, retry: retry)
         .navigationTitle(Text(verbatim: navigationTitle))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -436,6 +437,7 @@ struct ChatView: View {
     private func jumpToLatest() {
         jump?.cancel()
         pin.held = nil
+        model.forgetMissedAnchor()
         jump = Task {
             if model.window.hasNewer { await model.jumpToLatest() }
             if !Task.isCancelled, !model.window.hasNewer {
