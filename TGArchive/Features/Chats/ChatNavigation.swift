@@ -82,11 +82,19 @@ struct ChatRowLink<Label: View>: View {
 /// its field has the focus, and gives it back in the completion of the transition that returns. Closing the keyboard at the
 /// push does not help: the field can let go only after UIKit has looked. Nothing is kept for later, so a tap after the
 /// transition is always the user's.
+///
+/// A screen can also come back without a transition: a pop that is not animated, a tab. Then the keyboard closes on the
+/// next turn of the main queue, before any later touch.
+///
+/// Only a screen that comes back closes it. One that is new has no focus to give back, and a part of a screen that is made
+/// while a person types can find a transition under way: the search field's own, as it takes the focus.
 private struct KeyboardCloser: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {}
 
     final class Controller: UIViewController {
+        private var hasAppeared = false
+
         override func viewDidLoad() {
             super.viewDidLoad()
             view.isUserInteractionEnabled = false
@@ -94,11 +102,18 @@ private struct KeyboardCloser: UIViewControllerRepresentable {
 
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
-            transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] context in
+            defer { hasAppeared = true }
+            guard hasAppeared else { return }
+            guard let transitionCoordinator else { return closeKeyboard() }
+            transitionCoordinator.animate(alongsideTransition: nil) { [weak self] context in
                 guard !context.isCancelled else { return }
                 // UIKit's own completion runs in the same turn and can come after this one.
-                DispatchQueue.main.async { self?.navigationController?.view.endEditing(true) }
+                self?.closeKeyboard()
             }
+        }
+
+        private func closeKeyboard() {
+            DispatchQueue.main.async { [weak self] in self?.navigationController?.view.endEditing(true) }
         }
     }
 }

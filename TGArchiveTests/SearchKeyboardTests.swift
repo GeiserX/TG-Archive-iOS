@@ -36,15 +36,22 @@ struct SearchKeyboardTests {
         controller.flatMap { ($0 as? UINavigationController) ?? $0.children.lazy.compactMap(stack).first }
     }
 
-    /// Until the stack has `count` screens and its transition is over, which is when iOS gives a field its focus back, and a
-    /// moment more for what that brings.
+    /// Until the stack has `count` screens and its transition is over, which is when iOS gives a field its focus back, and
+    /// the app has had its turn after that.
     private static func settle(_ navigation: UINavigationController, at count: Int, in screen: HostedScreen) async throws {
         let isSettled = await screen.wait { _ in
             navigation.viewControllers.count == count && navigation.transitionCoordinator == nil
                 && navigation.topViewController?.viewIfLoaded?.window != nil
         }
         #expect(isSettled, "the stack does not come to rest with \(count) screens")
-        try await Task.sleep(for: .milliseconds(300))
+        await nextTurns()
+    }
+
+    /// What was put on the main queue has run, and what that put there too.
+    private static func nextTurns() async {
+        for _ in 0..<2 {
+            await withCheckedContinuation { turn in DispatchQueue.main.async { turn.resume() } }
+        }
     }
 
     /// The Chats tab's server: three chats and a forum's topics, two archived chats, and the search by title.
@@ -113,6 +120,7 @@ struct SearchKeyboardTests {
         #expect(try #require(row(way.row)).accessibilityActivate())
         try await Self.settle(navigation, at: depth + 1, in: screen)
         focus.append("on the screen it opened: \(typed.isFirstResponder)")
+        #expect(!typed.isFirstResponder, "the keyboard stays over the screen it opened. Focus in the search field, \(focus.joined(separator: ", "))")
         navigation.popViewController(animated: true)
         try await Self.settle(navigation, at: depth, in: screen)
         let shown = try #require(field(), "the list came back without its search field")
@@ -204,6 +212,10 @@ struct SearchKeyboardTests {
             #expect(!field.isFirstResponder, "the keyboard stays over the chat")
             #expect(field.text == "oak")
             #expect(screen.element { $0.contains("Hikers") } != nil)
+            // A tap of the user's own still opens the keyboard.
+            #expect(field.becomeFirstResponder())
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(field.isFirstResponder, "the field no longer takes the focus")
             return
         }
         let navigation = try #require(Self.stack(screen.window.rootViewController))
@@ -219,5 +231,104 @@ struct SearchKeyboardTests {
         #expect(shown.becomeFirstResponder())
         try await Task.sleep(for: .milliseconds(500))
         #expect(shown.isFirstResponder, "the field no longer takes the focus")
+    }
+
+    @MainActor @Observable
+    fileprivate final class Path { var screens: [Int] = [] }
+
+    fileprivate struct SearchableList: View {
+        @Bindable var path: Path
+        @State private var word = ""
+
+        var body: some View {
+            NavigationStack(path: $path.screens) {
+                List { Text(verbatim: "Row") }
+                    .searchable(text: $word, placement: .navigationBarDrawer(displayMode: .always))
+                    .closesKeyboardOnReturn()
+                    .navigationDestination(for: Int.self) { _ in Text(verbatim: "Pushed") }
+            }
+        }
+    }
+
+    @Test("A return without an animation closes the keyboard too, and the next tap opens it")
+    func returnWithoutAnimation() async throws {
+        let path = Path()
+        let screen = try HostedScreen(SearchableList(path: path))
+        screen.window.makeKeyAndVisible()
+        #expect(await screen.wait { Self.stack($0.window.rootViewController) != nil && $0.element("Row") != nil })
+        let navigation = try #require(Self.stack(screen.window.rootViewController))
+        func field() -> UITextField? { navigation.topViewController?.navigationItem.searchController?.searchBar.searchTextField }
+        #expect(await screen.wait { _ in field()?.window != nil })
+        #expect(try #require(field()).becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(500))
+        path.screens = [1]
+        try await Self.settle(navigation, at: 2, in: screen)
+        let focus = Counter()
+        let token = NotificationCenter.default.addObserver(
+            forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { focus.count += 1 }
+            }
+        defer { NotificationCenter.default.removeObserver(token) }
+        var atOnce = Transaction()
+        atOnce.disablesAnimations = true
+        withTransaction(atOnce) { path.screens = [] }
+        // iOS gives the field its focus back some time after the list has appeared.
+        #expect(await screen.wait { _ in focus.count > 0 }, "iOS no longer gives the focus back")
+        #expect(await screen.wait { _ in field()?.isFirstResponder == false }, "the keyboard came back over the list")
+        #expect(try #require(field()).becomeFirstResponder())
+        await Self.nextTurns()
+        #expect(field()?.isFirstResponder == true, "the field refused the user's tap")
+    }
+
+    @MainActor @Observable
+    fileprivate final class Tabs {
+        var selection = 0
+        var isRemade = false
+    }
+
+    fileprivate struct TwoTabs: View {
+        @Bindable var tabs: Tabs
+        @State private var word = ""
+
+        var body: some View {
+            TabView(selection: $tabs.selection) {
+                Tab("One", systemImage: "1.circle", value: 0) {
+                    NavigationStack {
+                        List { Text(verbatim: "Row") }
+                            .searchable(text: $word, placement: .navigationBarDrawer(displayMode: .always))
+                            .closesKeyboardOnReturn()
+                            // A part of the screen that is made while the person types.
+                            .overlay { if tabs.isRemade { Color.clear.closesKeyboardOnReturn() } }
+                    }
+                }
+                Tab("Two", systemImage: "2.circle", value: 1) { Text(verbatim: "Other tab") }
+            }
+        }
+    }
+
+    @Test("Coming back to a tab closes nothing that a person opens there, nor does a part of the screen made while they type")
+    func typingStays() async throws {
+        let tabs = Tabs()
+        let screen = try HostedScreen(TwoTabs(tabs: tabs))
+        #expect(await screen.wait { $0.views(UISearchTextField.self).first != nil })
+        let field = try #require(screen.views(UISearchTextField.self).first)
+        #expect(field.becomeFirstResponder())
+        tabs.isRemade = true
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(field.isFirstResponder, "a new part of the screen closed the keyboard")
+
+        for _ in 0..<3 {
+            tabs.selection = 1
+            #expect(await screen.wait { _ in field.window == nil })
+            tabs.selection = 0
+            #expect(await screen.wait { _ in field.window != nil })
+            // At the first turn in which a tap could land.
+            await withCheckedContinuation { turn in DispatchQueue.main.async { turn.resume() } }
+            #expect(field.becomeFirstResponder())
+            field.insertText("a")
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(field.isFirstResponder, "the return to the tab closed the keyboard while the person typed")
+        }
+        #expect(field.text == "aaa")
     }
 }
