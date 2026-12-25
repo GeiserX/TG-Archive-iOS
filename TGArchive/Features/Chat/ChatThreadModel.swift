@@ -30,6 +30,7 @@ final class ChatThreadModel {
     /// Told about a 401, the only error that leaves the screen. The view points it at `SessionStore`.
     @ObservationIgnored var sessionEnded: @MainActor (APIClient) async -> Void
     @ObservationIgnored private var failed: Direction?
+    @ObservationIgnored private var retriedAt: ContinuousClock.Instant?
 
     init(client: APIClient, ref: String, topicID: Int? = nil, anchor: Int? = nil,
          sessionEnded: @escaping @MainActor (APIClient) async -> Void = { _ in }) {
@@ -74,14 +75,17 @@ final class ChatThreadModel {
     /// The load that failed is the page above.
     var olderFailed: Bool { error != nil && failed == .older }
 
-    /// Clears the error, so the pages can be asked for again.
-    func forgetError() { error = nil }
+    /// Clears the error, so the spinner above asks again. When that fails at once, the error waits long enough for the
+    /// spinner to be seen.
+    func forgetError() {
+        error = nil
+        retriedAt = .now
+    }
 
-    /// Repeats the load that failed.
+    /// Repeats the load that failed. The error stays until the answer.
     func retry() async {
         guard loading == nil else { return }
         let direction = failed ?? .first
-        error = nil
         await load(direction)
     }
 
@@ -121,7 +125,10 @@ final class ChatThreadModel {
             }
             error = nil
             failed = nil
+            retriedAt = nil
         } catch {
+            if let retriedAt { try? await Task.sleep(until: retriedAt + RetryButton.shows) }
+            retriedAt = nil
             guard !error.isCancellation, !Task.isCancelled else { return }
             await fail(error, direction: newest ? .first : direction)
         }
@@ -133,6 +140,7 @@ final class ChatThreadModel {
             await sessionEnded(client)
         case .notFound:
             isUnavailable = true
+            self.error = nil
         default:
             self.error = error
             failed = direction

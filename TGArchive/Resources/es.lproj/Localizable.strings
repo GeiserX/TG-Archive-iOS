@@ -137,7 +137,6 @@
 "chats.preview.sender %@ %@%@" = "%1$@: %2$@%3$@";
 "chat.deletedAccount" = "Cuenta eliminada";
 "chat.placeholder" = "Pronto verás aquí los mensajes";
-"list.retry" = "Reintentar";
 
 /* The relative date of a row. */
 "date.yesterday" = "Ayer";

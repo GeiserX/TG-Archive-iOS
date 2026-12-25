@@ -182,11 +182,10 @@ private struct ArchivedRow: View {
     }
 }
 
-/// An error inside a list, with Retry. Only `.unauthorized` leaves the screen, and it never gets here.
+/// An error inside a list, with Retry when it can help. Only `.unauthorized` leaves the screen, and it never gets here.
 struct ErrorRow: View {
     let error: APIError
     let retry: () async -> Void
-    @State private var retrying = false
 
     var body: some View {
         // Retry lines up with the sentence, not with the icon.
@@ -197,14 +196,9 @@ struct ErrorRow: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(error.message)
                     .foregroundStyle(.secondary)
-                Button("list.retry") {
-                    retrying = true
-                    Task {
-                        await retry()
-                        retrying = false
-                    }
+                if error.canRetry {
+                    RetryButton(action: retry)
                 }
-                .disabled(retrying)
             }
         }
         .padding(.vertical, 4)

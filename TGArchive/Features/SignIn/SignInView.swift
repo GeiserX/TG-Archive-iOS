@@ -44,7 +44,7 @@ struct SignInView: View {
             signInForm
                 .navigationTitle(Text("signin.title"))
                 .navigationBarTitleDisplayMode(.inline)
-                .errorBanner(model.error?.message)
+                .errorBanner(model.error?.message, retry: retry)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(action: onChangeServer) { Text("signin.changeServer") }
@@ -267,6 +267,14 @@ struct SignInView: View {
         case .ended: return String(localized: "api.error.unauthorized")
         case nil:
             return store.lastSignOutWasLocalOnly ? String(localized: "signin.notice.localSignOut") : nil
+        }
+    }
+
+    private var retry: (() async -> Void)? {
+        guard model.error?.canRetry == true, model.canSubmit else { return nil }
+        return {
+            focus = nil
+            await model.submit(using: store, retrying: true)
         }
     }
 

@@ -65,10 +65,11 @@ final class SignInModel {
         }
     }
 
-    /// One attempt, only when the user asks. The store refuses a second one while the first is in flight.
-    func submit(using store: SessionStore) async {
+    /// One attempt, only when the user asks. The store refuses a second one while the first is in flight. A retry keeps
+    /// the error until the answer.
+    func submit(using store: SessionStore, retrying: Bool = false) async {
         guard canSubmit, !store.isSigningIn else { return }
-        error = nil
+        if !retrying { error = nil }
         let sent = edits
         do {
             switch method {

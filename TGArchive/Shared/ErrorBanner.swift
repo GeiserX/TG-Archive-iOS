@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// One error sentence pinned to the top of a screen, with an optional Retry and an optional close button.
-/// Every screen shows its errors this way: `.errorBanner(model.error, retry: { ... })`.
+/// Every screen shows its errors this way: `.errorBanner(model.error, retry: { ... })`. The model keeps its error until
+/// the retry has an answer, so the banner stays and its button shows the try.
 struct ErrorBanner: View {
     let message: String
-    var retry: (() -> Void)?
+    var retry: (() async -> Void)?
     var dismiss: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -24,7 +25,7 @@ struct ErrorBanner: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let retry {
-                Button(action: retry) { Text("banner.retry") }
+                RetryButton(action: retry)
                     .fontWeight(.semibold)
                     .accessibilityIdentifier("banner.retry")
             }
@@ -45,9 +46,36 @@ struct ErrorBanner: View {
     }
 }
 
+/// Retry, which turns into progress while it tries. A try that fails at once still shows for a moment, or a tap would
+/// seem to do nothing.
+struct RetryButton: View {
+    let action: () async -> Void
+    @State private var isTrying = false
+
+    static let shows: Duration = .milliseconds(700)
+
+    var body: some View {
+        Button {
+            isTrying = true
+            Task {
+                async let shown: Void? = try? Task.sleep(for: Self.shows)
+                await action()
+                _ = await shown
+                isTrying = false
+            }
+        } label: {
+            Text("banner.retry")
+                .opacity(isTrying ? 0 : 1)
+                .overlay { if isTrying { ProgressView() } }
+        }
+        .disabled(isTrying)
+        .accessibilityLabel(Text("banner.retry"))
+    }
+}
+
 extension View {
     /// Shows `message` in a banner above the content; nothing when it is nil.
-    func errorBanner(_ message: String?, retry: (() -> Void)? = nil, dismiss: (() -> Void)? = nil) -> some View {
+    func errorBanner(_ message: String?, retry: (() async -> Void)? = nil, dismiss: (() -> Void)? = nil) -> some View {
         safeAreaInset(edge: .top, spacing: 0) {
             if let message {
                 ErrorBanner(message: message, retry: retry, dismiss: dismiss)
@@ -57,9 +85,9 @@ extension View {
         .animation(.default, value: message)
     }
 
-    /// Shows an `APIError`'s sentence. A cancelled request is not an error worth showing.
-    func errorBanner(_ error: APIError?, retry: (() -> Void)? = nil, dismiss: (() -> Void)? = nil) -> some View {
-        errorBanner(error.flatMap { $0.isCancellation ? nil : $0.message }, retry: retry, dismiss: dismiss)
+    /// Shows an `APIError`'s sentence, with Retry when it can help. A cancelled request is not an error worth showing.
+    func errorBanner(_ error: APIError?, retry: (() async -> Void)? = nil, dismiss: (() -> Void)? = nil) -> some View {
+        errorBanner(error.flatMap { $0.isCancellation ? nil : $0.message }, retry: error?.canRetry == true ? retry : nil, dismiss: dismiss)
     }
 }
 

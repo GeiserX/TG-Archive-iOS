@@ -158,9 +158,7 @@ struct SettingsView: View {
         .accessibilityIdentifier("settings.archive")
     }
 
-    private func reload() {
-        Task { @MainActor in await model.load(session, store: store) }
-    }
+    private func reload() async { await model.load(session, store: store) }
 
     private func clearCache() {
         Task { @MainActor in await model.clearCache(session, store: store) }

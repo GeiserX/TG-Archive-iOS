@@ -105,48 +105,25 @@ struct LinkCardTests {
 
     /// A message's row in a window, with the addresses it asked to open.
     @MainActor
-    private final class Shown {
+    private struct Shown {
         static let width: CGFloat = 340
         let opened = Opened()
-        private let window: UIWindow
+        private let screen: HostedScreen
 
         init(_ message: Message, size: DynamicTypeSize = .large) async throws {
-            // SwiftUI makes the elements only while an assistive app or a UI test asks.
-            if let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
-               let enable = dlsym(library, "_AXSSetAutomationEnabled") {
-                unsafeBitCast(enable, to: (@convention(c) (Int32) -> Void).self)(1)
-            }
-            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             let row = try #require(MessageWindow(newest: [message], full: false).rows().first)
-            let opened = opened
-            window = UIWindow(windowScene: scene)
-            window.rootViewController = UIHostingController(rootView: ScrollView {
+            screen = try HostedScreen(ScrollView {
                 MessageRow(row: row, context: ThreadContext(ref: "r", noDownload: false), showsSenders: false,
                            topicID: nil, anchor: nil)
                     .frame(width: Self.width)
             }
             .dynamicTypeSize(size)
-            .environment(\.openURL, OpenURLAction { opened.urls.append($0); return .handled }))
-            window.isHidden = false
-            for _ in 0..<300 where element({ $0 == "News" }) == nil { try await Task.sleep(for: .milliseconds(10)) }
+            .environment(\.openURL, OpenURLAction { [opened] in opened.urls.append($0); return .handled }))
+            await screen.wait { $0.element("News") != nil }
         }
 
-        isolated deinit { window.isHidden = true }
-
-        var card: NSObject? { element { $0.hasPrefix(String(localized: "chat.linkPreview")) } }
-        var labels: [String] { elements.compactMap(\.accessibilityLabel) }
-        func element(_ matches: (String) -> Bool) -> NSObject? { elements.first { $0.accessibilityLabel.map(matches) ?? false } }
-
-        private var elements: [NSObject] {
-            func all(in object: NSObject, depth: Int) -> [NSObject] {
-                guard depth < 60 else { return [] }
-                var children = (object.accessibilityElements ?? []).compactMap { $0 as? NSObject }
-                if let view = object as? UIView { children += view.subviews }
-                return [object] + children.flatMap { all(in: $0, depth: depth + 1) }
-            }
-            // A view can list an element that is also reached through its subviews.
-            var seen: Set<ObjectIdentifier> = []
-            return all(in: window, depth: 0).filter { seen.insert(ObjectIdentifier($0)).inserted }
-        }
+        var card: NSObject? { screen.element { $0.hasPrefix(String(localized: "chat.linkPreview")) } }
+        var labels: [String] { screen.elements.compactMap(\.accessibilityLabel) }
+        func element(_ matches: (String) -> Bool) -> NSObject? { screen.element(matches) }
     }
 }

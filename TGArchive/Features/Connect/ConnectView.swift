@@ -56,10 +56,12 @@ struct ConnectView: View {
 
     private var errorMessage: String? { model.error?.connectMessage }
 
-    /// Retrying makes sense for a failed probe, not for a server that needs setting up first.
-    private var retry: (() -> Void)? {
-        guard model.error != nil, !model.needsServerSetup else { return nil }
-        return { connect() }
+    private var retry: (() async -> Void)? {
+        guard model.error?.canRetry == true else { return nil }
+        return {
+            addressFocused = false
+            if await model.connect(using: store, retrying: true) { onConnected?() }
+        }
     }
 
     private var addressSection: some View {

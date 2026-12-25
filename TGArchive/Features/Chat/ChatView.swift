@@ -255,8 +255,8 @@ struct ChatView: View {
 
     /// Repeats the load that failed. A page above comes only through its spinner, which keeps the thread's place and
     /// asks again once the error is gone: at once when it is on screen, else when the user scrolls up to it.
-    private func retry() {
-        if model.olderFailed { model.forgetError() } else { Task { await model.retry() } }
+    private func retry() async {
+        if model.olderFailed { model.forgetError() } else { await model.retry() }
     }
 
     /// Loads the page above. `keepPlace` puts the thread back where it was once the page is in.

@@ -40,6 +40,15 @@ enum SessionError: Error, Equatable, Sendable {
     case nothingOverHTTPS
     case api(APIError)
 
+    /// The same try can work later. A refused password or link, or a wrong address, stays refused.
+    var canRetry: Bool {
+        switch self {
+        case .nothingOverHTTPS: true
+        case let .api(error): error.canRetry
+        case .invalidAddress, .setupRequired, .proxyAuthUnsupported, .busy, .noServer, .wrongCredentials, .invalidLink: false
+        }
+    }
+
     /// The sentence for the server page, where the address itself can be wrong.
     var connectMessage: String {
         if case let .api(error) = self { error.connectMessage } else { message }
