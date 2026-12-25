@@ -80,6 +80,16 @@ struct OlderPagePinTests {
         #expect(pin.held?.message == 1, "the row held is no longer drawn")
     }
 
+    @Test("A row is back once its bottom is where it was, and one that is gone is not")
+    func isBack() {
+        let pin = OlderPagePin()
+        #expect(!pin.isBack(row(1)))
+        pin.measure(1, at: row(1, top: 120, height: 60), layout: 0)
+        #expect(pin.isBack(row(1)))
+        pin.measure(1, at: row(1, top: 120), layout: 0)
+        #expect(!pin.isBack(row(1)))
+    }
+
     @Test("A new scroll view starts with no row, and the old one is not heard")
     func layouts() {
         let pin = OlderPagePin()

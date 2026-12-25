@@ -61,6 +61,17 @@ struct MessageWindowTests {
         #expect(tie.messages.map(\.id) == [4, 9])
     }
 
+    @Test("A page of newer ids can hold messages that go among those held")
+    func takesAmong() throws {
+        let window = MessageWindow(anchored: [try ThreadFixture.plain(4, date: "2026-10-01T12:00:00"),
+                                              try ThreadFixture.plain(3, date: "2026-10-01T10:00:00")])
+        #expect(window.takesAmong([try ThreadFixture.plain(9, date: "2026-10-01T11:00:00")]))
+        #expect(window.takesAmong([try ThreadFixture.plain(9, date: "2026-10-01T09:00:00")]))
+        #expect(!window.takesAmong([try ThreadFixture.plain(9, date: "2026-10-01T12:00:00")]))
+        #expect(!window.takesAmong([try ThreadFixture.plain(3, date: "2026-10-01T10:00:00")]), "it is held already")
+        #expect(!window.takesAmong([]) && !MessageWindow().takesAmong([try ThreadFixture.plain(9, date: "2026-10-01T11:00:00")]))
+    }
+
     @Test("The older cursor is the oldest message's date and id; the newer one the highest id")
     func cursors() throws {
         let window = MessageWindow(newest: try ThreadFixture.messages("messages-maker-space"), full: true)

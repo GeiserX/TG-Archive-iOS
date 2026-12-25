@@ -52,6 +52,14 @@ struct MessageWindow: Equatable, Sendable {
         messages.map(\.id).max().map { .after(id: $0) }
     }
 
+    /// Whether a page puts a message between those held, or above them. A page of newer ids can: ids are not a time
+    /// order, as in a forum archived topic by topic.
+    func takesAmong(_ page: [Message]) -> Bool {
+        guard let last = messages.last else { return false }
+        let held = Set(messages.map(\.id))
+        return page.contains { !held.contains($0.id) && ($0.date, $0.id) < (last.date, last.id) }
+    }
+
     /// Merges a page without duplicates: a message already held is replaced by the copy just read.
     mutating func merge(_ page: [Message]) {
         guard !page.isEmpty else { return }

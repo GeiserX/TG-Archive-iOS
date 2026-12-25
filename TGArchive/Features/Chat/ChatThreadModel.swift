@@ -60,10 +60,11 @@ final class ChatThreadModel {
         await load(.older, when: ready)
     }
 
-    /// The page after the newest message, in a thread opened at an anchor.
-    func loadNewer() async {
+    /// The page after the newest message, in a thread opened at an anchor. When some of it goes above the last message,
+    /// it waits for `ready` too.
+    func loadNewer(when ready: () async -> Void = {}) async {
         guard loaded, window.hasNewer, loading == nil, error == nil else { return }
-        await load(.newer)
+        await load(.newer, when: ready)
     }
 
     /// Leaves an anchored thread for the newest page.
@@ -120,6 +121,7 @@ final class ChatThreadModel {
             case .newer:
                 guard let cursor = window.newerCursor else { return }
                 let page: MessagePage = try await client.get(endpoint(cursor))
+                if window.takesAmong(page.messages) { await ready() }
                 guard !Task.isCancelled else { return }
                 window.addNewer(page.messages, full: isFull(page))
             }
