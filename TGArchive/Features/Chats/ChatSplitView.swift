@@ -27,6 +27,7 @@ struct ChatSplitView<Sidebar: View>: View {
         }
         .navigationSplitViewStyle(.balanced)
         .environment(\.selectedChat, navigation.detail)
+        .environment(\.stackDepth, navigation.sidebarPath.count)
         .environment(\.openChat) { route in
             sidebarPath.wrappedValue = navigation.sidebarPath + [route]
         }

@@ -159,7 +159,7 @@ final class SplitLayoutTests: DemoTestCase {
     }
 
     /// A chat opened from the filtered list closes the keyboard, the first time and when it is open already. The word and
-    /// the filtered list stay.
+    /// the filtered list stay. A forum opens in the sidebar, and the keyboard does not come back with the list after it.
     func testChatFromTheFilteredListClosesTheKeyboard() throws {
         startDemo()
         let rows = elements(prefixed: "chat.row.")
@@ -169,8 +169,9 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         // Without Return, which closes the keyboard by itself.
-        field.typeText("Weekend")
-        let filtered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: rows)
+        // Weekend Hikers and the forum Maker Space.
+        field.typeText("ke")
+        let filtered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: rows)
         XCTAssertEqual(XCTWaiter().wait(for: [filtered], timeout: 15), .completed, "the list is not filtered")
 
         let row = chatRow("Weekend Hikers")
@@ -182,12 +183,26 @@ final class SplitLayoutTests: DemoTestCase {
             assertKeyboardClosed(after: row)
             XCTAssertTrue(row.isHittable, "the chat covers the list, \(visit)")
             XCTAssertTrue(row.isSelected, "the open chat's row is not marked as selected, \(visit)")
-            XCTAssertEqual(rows.count, 1, "the list lost its filter, \(visit)")
+            XCTAssertEqual(rows.count, 2, "the list lost its filter, \(visit)")
             XCTAssertEqual(row.elementType, .button, "VoiceOver does not read the row as a button, \(visit)")
-            XCTAssertEqual(field.value as? String, "Weekend", "the search lost its word, \(visit)")
+            XCTAssertEqual(field.value as? String, "ke", "the search lost its word, \(visit)")
             field.tap()
         }
         XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard any more")
+
+        tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
+        // The bar can hold the sidebar's button too; Back is the first from the left.
+        let bar = app.navigationBars["Maker Space"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "the forum did not open in the sidebar")
+        try XCTUnwrap(bar.buttons.allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX }, "no Back button").tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "Back did not return to the list")
+        // iOS can give the field its focus back a moment after the list.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        let isBack = searchHasFocus
+        XCTAssertFalse(isBack, "the keyboard came back over the list. Focus in the search field, "
+            + (focusTrace + ["after going back: \(isBack)"]).joined(separator: ", "))
+        XCTAssertEqual(rows.count, 2, "the list lost its filter after the forum")
+        XCTAssertEqual(field.value as? String, "ke", "the search lost its word after the forum")
     }
 
     /// Turning the iPad again and again with a thread open never freezes the app. A lazy stack that rewrapped its
@@ -310,22 +325,27 @@ final class SplitLayoutTests: DemoTestCase {
         return message
     }
 
-    /// Taps a row that opens a chat and waits for a message of it. Notes whether the search field has the keyboard on
-    /// the way.
-    private func tap(_ row: XCUIElement, toShow message: XCUIElement, line: UInt = #line) {
+    /// False also where no search field shows, as beside a forum's topics.
+    private var searchHasFocus: Bool {
         let field = app.searchFields.firstMatch
-        focusTrace = ["before the tap: \(hasFocus(field))"]
+        return field.exists && hasFocus(field)
+    }
+
+    /// Taps a row and waits for what it opens: a message, or a forum's topic. Notes whether the search field has the
+    /// keyboard on the way.
+    private func tap(_ row: XCUIElement, toShow opened: XCUIElement, line: UInt = #line) {
+        focusTrace = ["before the tap: \(searchHasFocus)"]
         row.tap()
-        focusTrace.append("after it: \(hasFocus(field))")
-        XCTAssertTrue(message.waitForExistence(timeout: 10), "the row opened no message", line: line)
-        focusTrace.append("with the message there: \(hasFocus(field))")
+        focusTrace.append("after it: \(searchHasFocus)")
+        XCTAssertTrue(opened.waitForExistence(timeout: 10), "the row opened nothing", line: line)
+        focusTrace.append("on what it opened: \(searchHasFocus)")
     }
 
     /// Checks that the field has let go of the keyboard. The trace says which way it failed: false before a last
     /// true means that iOS gave the focus back. True all along means that nothing closed it, or that the focus was back
     /// before the first look. A row that is not selected means that the app did not take the tap as a chat that opened.
     private func assertKeyboardClosed(after row: XCUIElement, line: UInt = #line) {
-        let isOpen = hasFocus(app.searchFields.firstMatch)
+        let isOpen = searchHasFocus
         XCTAssertFalse(isOpen, "the keyboard stays open over the chat. Focus in the search field, "
             + (focusTrace + ["at the check: \(isOpen)", "row selected: \(row.isSelected)"]).joined(separator: ", "),
             line: line)

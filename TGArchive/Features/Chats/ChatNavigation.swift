@@ -33,8 +33,8 @@ struct ChatNavigation: Equatable {
 extension EnvironmentValues {
     /// The chat open beside the list on an iPad, so its row shows as selected. Nil on an iPhone.
     @Entry var selectedChat: Route?
-    /// How many screens the iPhone's Chats stack has over its root. Always 0 on an iPad, where a chat's row closes the
-    /// keyboard itself (`ChatRowLink`).
+    /// How many screens the stack of lists has over its root: the iPhone's Chats stack, or the sidebar's on an iPad. A
+    /// chat beside the list is not one of them, and its row closes the keyboard itself (`ChatRowLink`).
     @Entry var stackDepth = 0
     /// Opens a chat beside the list without a push on the sidebar's stack. Nil on an iPhone, where a link pushes it.
     @Entry var openChat: (@MainActor (Route) -> Void)?
