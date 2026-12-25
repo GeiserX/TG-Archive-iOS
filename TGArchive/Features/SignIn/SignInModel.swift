@@ -85,8 +85,8 @@ final class SignInModel {
                 try await store.signIn(username: trimmedUsername, password: password)
             case .shareLink:
                 guard let tokenValue else { return }
-                // Its token means nothing to this server, and would go to a server it is not for.
-                if let link, let server = store.signInServer, !link.address.isSameServer(as: server) {
+                // Its token means nothing to another server, and one for https must not go over plain http.
+                if let link, let server = store.signInServer, !server.isServer(of: link) {
                     error = .otherServer
                     return
                 }

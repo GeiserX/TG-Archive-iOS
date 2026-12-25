@@ -26,10 +26,17 @@ struct ServerAddress: Hashable, Sendable, Codable {
 
     var isHTTPS: Bool { baseURL.scheme == "https" }
 
-    /// Whether a link to `other` leads here: the same host, port and path. The scheme's own port counts as one.
-    func isSameServer(as other: ServerAddress) -> Bool {
-        host.lowercased() == other.host.lowercased() && baseURL.path() == other.baseURL.path()
-            && baseURL.port ?? (isHTTPS ? 443 : 80) == other.baseURL.port ?? (other.isHTTPS ? 443 : 80)
+    /// Whether a share link leads here, so that its token may be sent here: the same host, port and path. A link that says
+    /// https never leads to plain http. One that says http can lead to https, where the token is safer, also from one
+    /// scheme's own port to the other's. A link without a scheme goes by this server's.
+    func isServer(of link: Parsed) -> Bool {
+        let other = link.address
+        let saysHTTPS = link.hasScheme ? other.isHTTPS : isHTTPS
+        guard isHTTPS || !saysHTTPS, host.lowercased() == other.host.lowercased(),
+              baseURL.path() == other.baseURL.path() else { return false }
+        let own = isHTTPS ? 443 : 80, others = saysHTTPS ? 443 : 80
+        let port = baseURL.port ?? own, otherPort = other.baseURL.port ?? others
+        return port == otherPort || port == own && otherPort == others
     }
 
     /// iOS lets the app use plain http here (`NSAllowsLocalNetworking`): a name without a dot, one under `.local`,

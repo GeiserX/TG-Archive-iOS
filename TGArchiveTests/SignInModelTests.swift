@@ -126,6 +126,19 @@ struct SignInModelTests {
         #expect(server.requests(to: "/auth/token").count == 1)
     }
 
+    @Test("A link that says https is never sent over plain http; one that says http is sent over https")
+    func linkWithTheOtherScheme() async throws {
+        let server = MockServer(handler: FakeArchive.handler())
+        for (session, link, sent) in [("http", "https", 0), ("https", "http", 1)] {
+            let store = FakeArchive.store(vault: vault)
+            try await store.connect("\(session)://\(server.host):8000")
+            let model = SignInModel(prefilledToken: "\(link)://\(server.host):8000/#token=abc", username: nil)
+            await model.submit(using: store)
+            #expect(model.error == (sent == 0 ? .otherServer : nil))
+            #expect(server.requests(to: "/auth/token").count == sent, "\(link) link, \(session) server")
+        }
+    }
+
     @Test("Wrong password: the error shows, the screen stays, and the password can be corrected")
     func wrongPassword() async throws {
         let server = MockServer { request in

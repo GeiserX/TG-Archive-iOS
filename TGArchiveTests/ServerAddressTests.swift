@@ -58,13 +58,23 @@ struct ServerAddressTests {
         #expect(ServerAddress.parse("https://two words.com") == nil)
     }
 
-    @Test("The same server: host, port and path, whatever the case and with the scheme's own port or not", arguments: [
-        ("https://Archive.example.com:443/", true), ("https://archive.example.com", true), ("https://other.example.com", false),
-        ("https://archive.example.com:8443", false), ("https://archive.example.com/other", false),
+    @Test("A link leads to its own server: host, port and path, whatever the case, and never from https to http", arguments: [
+        ("https://archive.example.com", "https://Archive.example.com:443/", true),
+        ("https://archive.example.com", "https://archive.example.com", true),
+        ("https://archive.example.com", "https://other.example.com", false),
+        ("https://archive.example.com", "https://archive.example.com:8443", false),
+        ("https://archive.example.com", "https://archive.example.com/other", false),
+        ("http://archive.local:8000", "https://archive.local:8000", false),
+        ("http://archive.local", "https://archive.local", false),
+        ("http://archive.local:8000", "http://archive.local:8000", true),
+        ("http://archive.local:8000", "archive.local:8000", true), ("http://archive.local", "archive.local", true),
+        ("https://archive.local:8000", "http://archive.local:8000", true),
+        ("https://archive.example.com", "http://archive.example.com", true),
+        ("https://archive.example.com:8443", "http://archive.example.com", false),
     ])
-    func sameServer(_ other: String, _ isSame: Bool) throws {
-        let server = try #require(ServerAddress.parse("https://archive.example.com")).address
-        #expect(server.isSameServer(as: try #require(ServerAddress.parse(other)).address) == isSame)
+    func serverOfALink(_ address: String, _ link: String, _ leadsThere: Bool) throws {
+        let server = try #require(ServerAddress.parse(address)).address
+        #expect(server.isServer(of: try #require(ServerAddress.parse(link + "/#token=abc"))) == leadsThere)
     }
 
     @Test("Every request is built under the path prefix, never at the root")
