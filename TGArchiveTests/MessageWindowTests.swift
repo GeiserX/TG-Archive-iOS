@@ -408,7 +408,8 @@ struct ChatThreadModelTests {
     }
 
     /// Answers with `ids` by the server's rules, each with its own date. The ones in `broken` have a date that does not decode.
-    private func serve(_ ids: ClosedRange<Int>, broken: ClosedRange<Int>? = nil, date: @escaping @Sendable (Int) -> String) {
+    private func serve(_ ids: ClosedRange<Int>, broken: ClosedRange<Int>? = nil, date: @escaping @Sendable (Int) -> String,
+                       gate: MockServer.Gate? = nil) {
         server.respond { request in
             guard request.path == Self.messagesPath else { return .json(#"{"detail": "Not Found"}"#, status: 404) }
             let query = request.query
@@ -422,7 +423,9 @@ struct ChatThreadModelTests {
                 }
             }
             let rows = page.prefix(50).map { #"{"id": \#($0), "date": "\#(broken?.contains($0) == true ? "?" : date($0))"}"# }
-            return .json("[\(rows.joined(separator: ","))]")
+            var response = MockServer.Response.json("[\(rows.joined(separator: ","))]")
+            response.gate = gate
+            return response
         }
     }
 
@@ -590,6 +593,46 @@ struct ChatThreadModelTests {
         page.cancel()
         await page.value
         #expect(model.window == window)
+    }
+
+    @Test("Coming back while the load of the last visit still winds down loads the thread")
+    func openAfterALeave() async throws {
+        let gate = MockServer.Gate()
+        serve(1...8, date: Self.minute, gate: gate)
+        let model = model()
+        let left = Task { await model.open() }
+        while server.requests(to: Self.messagesPath).isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        left.cancel()
+        #expect(model.loading == .first, "the first load is over already")
+        gate.open()
+        await model.open()
+        #expect(model.loaded, "nothing loads the thread any more")
+        #expect(model.window.messages.count == 8)
+        await left.value
+    }
+
+    @Test("A jump that a second tap has called off does not call off the second")
+    func secondJump() async throws {
+        let gate = MockServer.Gate()
+        serve(1...100, date: Self.minute)
+        let model = model(anchor: 20)
+        await model.open()
+        serve(1...100, date: Self.minute, gate: gate)
+        let page = Task { await model.loadNewer() }
+        while server.requests(to: Self.messagesPath).count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        // The first tap answers at once, so that both wait for the page to wind down.
+        serve(1...100, date: Self.minute)
+        let first = Task { await model.jumpToLatest() }
+        let second = Task {
+            first.cancel()
+            await model.jumpToLatest()
+        }
+        await second.value
+        await first.value
+        await page.value
+        #expect(!model.window.hasNewer, "neither tap led to the newest page")
+        #expect(model.window.messages.last?.id == 100)
+        #expect(model.loading == nil)
     }
 
     @Test("A 404 marks the chat gone; a 401 ends the session once and shows no error")

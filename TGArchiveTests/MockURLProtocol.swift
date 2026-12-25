@@ -15,6 +15,8 @@ final class MockServer: Sendable {
         var isLowDataMode = false
         /// Seconds before the answer. Unlike a sleep in the handler, it lets other requests in meanwhile.
         var delay: TimeInterval = 0
+        /// When set, the answer waits until the test opens it.
+        var gate: Gate?
         /// How many times the body is sent, 0.1 s apart, until the app stops the transfer.
         var repeats = 1
 
@@ -31,6 +33,13 @@ final class MockServer: Sendable {
         static func transportFailure(_ code: URLError.Code) -> Response {
             Response(failure: code)
         }
+    }
+
+    /// Holds answers back until the test has seen what it needs, so that no slow machine is overtaken by one.
+    final class Gate: Sendable {
+        private let state = Mutex(false)
+        var isOpen: Bool { state.withLock { $0 } }
+        func open() { state.withLock { $0 = true } }
     }
 
     /// A request as the server saw it, body included.
@@ -140,6 +149,15 @@ final class MockURLProtocol: URLProtocol {
         if response.repeats > 1 {
             client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
             return send(response.body, times: response.repeats, from: server)
+        }
+        if let gate = response.gate {
+            let timer = Timer(timeInterval: 0.01, repeats: true) { [weak self] timer in
+                guard gate.isOpen else { return }
+                timer.invalidate()
+                self?.answer(http, body: response.body)
+            }
+            self.timer = timer
+            return RunLoop.current.add(timer, forMode: .common)
         }
         guard response.delay > 0 else { return answer(http, body: response.body) }
         // The timer runs on the loading thread, where the client expects its calls.

@@ -50,9 +50,15 @@ final class ChatThreadModel {
         return type != "private" && type != "channel"
     }
 
-    /// Loads the first page once; coming back to the screen keeps what it shows.
+    /// Loads the first page once; coming back to the screen keeps what it shows. A load that the last visit called off can
+    /// still wind down then, and brings no page any more.
     func open() async {
-        guard !loaded, loading == nil, !isUnavailable else { return }
+        while !loaded, let flight {
+            await flight.value
+            // It ended on its own, with an error that has a Retry.
+            if error != nil { return }
+        }
+        guard !Task.isCancelled, !loaded, loading == nil, !isUnavailable else { return }
         await load(.first)
     }
 
@@ -71,9 +77,9 @@ final class ChatThreadModel {
     }
 
     /// Leaves an anchored thread for the newest page. A page still on its way belongs to the thread it leaves, so that
-    /// load is called off and adds nothing.
+    /// load is called off and adds nothing. A jump called off itself leaves the load of the next one alone.
     func jumpToLatest() async {
-        while let flight {
+        while !Task.isCancelled, let flight {
             flight.cancel()
             await flight.value
         }
