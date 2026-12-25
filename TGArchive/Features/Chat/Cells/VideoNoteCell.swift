@@ -16,6 +16,7 @@ struct VideoNoteCell: View {
             if let reason = MediaUnavailable.reason(for: media, noDownload: context.noDownload) {
                 MediaPlaceholder(reason, height: 80)
                     .frame(width: diameter)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             } else {
                 Button {
                     openMedia?(MediaTarget(ref: context.ref, messageID: message.id, media: media))
@@ -23,16 +24,16 @@ struct VideoNoteCell: View {
                     circle
                 }
                 .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text("preview.kind.videoNote"))
             }
-            TranscriptView(media: media)
-                .frame(maxWidth: MediaFrame.width, alignment: .leading)
+            // The note has no bubble of its own, so its words bring the bubble's colour.
+            TranscriptView(media: media, ground: message.isOutgoing ? .outgoingBubble : .incomingBubble)
+                .frame(maxWidth: MediaFrame.cardWidth, alignment: .leading)
         }
     }
 
     private var circle: some View {
-        RemoteImage(endpoint: .thumbnail(size: .large, ref: context.ref, key: media.key),
+        RemoteImage(endpoint: media.thumbnail(in: context.ref),
                     maxPixelSize: Int((diameter * displayScale).rounded(.up))) { image in
             image.resizable().scaledToFill()
         } placeholder: { _ in
@@ -42,18 +43,14 @@ struct VideoNoteCell: View {
         .clipShape(Circle())
         .overlay {
             Image(systemName: "play.fill")
-                .font(.title)
+                .font(.system(size: 20))
                 .foregroundStyle(.white)
-                .shadow(radius: 2)
+                .frame(width: 50, height: 50)
+                .background(Color.pictureScrim, in: Circle())
         }
         .overlay(alignment: .bottom) {
             if let duration = MediaFrame.duration(media.duration) {
-                Text(verbatim: duration)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.black.opacity(0.55), in: Capsule())
+                PictureCapsule { Text(verbatim: duration).font(.caption2.monospacedDigit()) }
                     .padding(.bottom, 12)
             }
         }

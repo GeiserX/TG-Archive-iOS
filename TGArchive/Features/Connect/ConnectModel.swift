@@ -19,12 +19,13 @@ final class ConnectModel {
     /// The server answered that it has no login mode configured; the screen links the setup docs.
     var needsServerSetup: Bool { error == .setupRequired }
 
-    /// Probes the address. True when the store moved on to sign-in or to the archive.
+    /// Probes the address. True when the store moved on to sign-in or to the archive. A retry keeps the error until the
+    /// answer.
     @discardableResult
-    func connect(using store: SessionStore) async -> Bool {
+    func connect(using store: SessionStore, retrying: Bool = false) async -> Bool {
         guard canConnect else { return false }
         isConnecting = true
-        error = nil
+        if !retrying { error = nil }
         defer { isConnecting = false }
         do {
             try await store.connect(address)

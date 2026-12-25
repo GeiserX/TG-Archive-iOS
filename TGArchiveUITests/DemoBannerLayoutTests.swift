@@ -49,8 +49,7 @@ final class DemoBannerLayoutTests: DemoTestCase {
         XCUIDevice.shared.orientation = .portrait
         // The connect screen at this size is too tall for the shared helper, so this test opens the demo itself:
         // a first launch ends any session, the second one runs at the largest text size.
-        app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app = .english()
         app.launch()
         app.signOutIfSignedIn()
         app.terminate()

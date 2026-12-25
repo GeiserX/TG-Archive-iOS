@@ -174,6 +174,7 @@ struct APIClientTests {
             (.stats, "GET", "/api/stats"),
             (.media(ref: "R", key: "7_video_note"), "GET", "/media/R/7_video_note"),
             (.thumbnail(size: .small, ref: "R", key: "1274_photo"), "GET", "/media/thumb/200/R/1274_photo"),
+            (.media(ref: "R", key: "7_photo", version: "2"), "GET", "/media/R/7_photo"),
             (.avatar(ref: "R"), "GET", "/media/avatar/R"),
             (.senderAvatar(ref: "R", messageID: 1274), "GET", "/media/avatar/R/1274"),
         ]
@@ -184,6 +185,8 @@ struct APIClientTests {
             #expect(request.cachePolicy == (endpoint.isMedia ? .useProtocolCachePolicy : .reloadIgnoringLocalCacheData))
             #expect(request.timeoutInterval == (endpoint == .logout ? 5 : 30))
         }
+        #expect(Endpoint.thumbnail(size: .large, ref: "R", key: "7_photo", version: "2").url(base: base).query() == "v=2")
+        #expect(Endpoint.media(ref: "R", key: "7_photo").url(base: base).query() == nil)
         #expect(Endpoint.chat(ref: "a/b?c").url(base: base).path(percentEncoded: true) == "/api/chats/a%2Fb%3Fc")
     }
 

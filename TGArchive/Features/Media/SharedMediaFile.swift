@@ -23,13 +23,13 @@ struct SharedMediaFile: Transferable {
     /// The share sheet's header: the file's name beside its thumbnail, or a photo or video symbol until the
     /// thumbnail has loaded. A title-only preview leaves the header's icon blank.
     static func preview(for media: MessageMedia, image: UIImage?) -> SharePreview<Image, Never> {
-        let title = DocumentName.display(media.fileName) ?? MediaKindLabel(kind: media.type.rawValue)?.title ?? ""
+        let title = DocumentName.title(of: media)
         if let image { return SharePreview(title, image: Image(uiImage: image)) }
         return SharePreview(title, image: Image(systemName: media.type == .photo ? "photo" : "video"))
     }
 
     fileprivate func download() async throws -> SentTransferredFile {
-        let url = try await loader.file(ref: target.ref, key: target.media.key, fileName: target.media.fileName)
+        let url = try await loader.file(ref: target.ref, media: target.media)
         return SentTransferredFile(url)
     }
 

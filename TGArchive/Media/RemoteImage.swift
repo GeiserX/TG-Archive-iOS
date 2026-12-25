@@ -4,7 +4,8 @@ import SwiftUI
 ///
 /// It loads in `.task(id:)`, so a cell scrolled away cancels its download, and it asks the session's
 /// `MediaLoader`, which revalidates with the server on every load. The placeholder gets the failure, nil
-/// while loading, so a cell can show the downloads-off or missing tile.
+/// while loading, so a cell can show the downloads-off or missing tile. A picture that was shown stays when the server
+/// is slow or fails; one that the server refuses goes.
 struct RemoteImage<Content: View, Placeholder: View>: View {
     let endpoint: Endpoint
     /// The long side, in pixels, to decode to.
@@ -35,17 +36,83 @@ struct RemoteImage<Content: View, Placeholder: View>: View {
         Group {
             if let loaded, loaded.endpoint == endpoint {
                 content(Image(uiImage: loaded.image))
+            } else if failure?.isPassing ?? true, let shown = loader?.shownAvatar(endpoint) {
+                content(Image(uiImage: shown))
             } else {
                 placeholder(failure)
             }
         }
-        .task(id: endpoint) {
+        .task(id: Load(id: endpoint, maxPixelSize: maxPixelSize)) {
             failure = nil
-            guard let store, case let .ready(session) = store.phase else { return }
-            let loader = MediaLoader.current(for: session, in: store)
+            guard let loader else { return }
             do {
                 let image = try await loader.image(for: endpoint, maxPixelSize: maxPixelSize)
+                // Cancelled for a replaced file, it can still end after the new one's load.
+                guard !Task.isCancelled else { return }
                 loaded = (endpoint, image)
+            } catch {
+                let mapped = error as? MediaFailure ?? .failed(APIError.from(transport: error))
+                guard !mapped.isCancellation, !Task.isCancelled else { return }
+                if !mapped.isPassing { loaded = nil }
+                failure = mapped
+            }
+        }
+    }
+
+    private var loader: MediaLoader? {
+        guard let store, case let .ready(session) = store.phase else { return nil }
+        return MediaLoader.current(for: session, in: store)
+    }
+}
+
+/// What a view loads. A tile that grows, when an older page adds photos to its album, needs more pixels and loads
+/// again; the picture it has stays until then.
+private struct Load<ID: Equatable>: Equatable {
+    let id: ID
+    let maxPixelSize: Int
+}
+
+/// Whether a picture's place holds words instead (`MediaStatusTile`), so the time goes under it, not on them.
+struct ShowsStatusWords: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// A photo in a thread: its thumbnail at once, then the original at the cell's own pixel size
+/// (`MediaLoader.photo`). A cell scrolled away cancels both.
+struct PhotoImage: View {
+    let ref: String
+    let media: MessageMedia
+    /// The long side the filled cell needs, in pixels.
+    let maxPixelSize: Int
+
+    @Environment(SessionStore.self) private var store: SessionStore?
+    @State private var loaded: (key: String, image: UIImage)?
+    @State private var failure: MediaFailure?
+
+    /// With the version: an edit can put another file under the same key, and the old picture must go.
+    private var id: String { "\(ref)/\(media.key)/\(media.version ?? "")" }
+
+    var body: some View {
+        Group {
+            if let loaded, loaded.key == id {
+                Image(uiImage: loaded.image).resizable().scaledToFill()
+            } else {
+                MediaStatusTile(failure: failure)
+                    .preference(key: ShowsStatusWords.self, value: failure != nil)
+            }
+        }
+        .task(id: Load(id: id, maxPixelSize: maxPixelSize)) {
+            failure = nil
+            guard let store, case let .ready(session) = store.phase else { return }
+            do {
+                try await MediaLoader.current(for: session, in: store)
+                    .photo(ref: ref, key: media.key, version: media.version, maxPixelSize: maxPixelSize,
+                           originalPixelSize: MediaFrame.longSide(media), originalBytes: media.fileSize) { image in
+                        // A row that comes back on screen loads again; its thumbnail must not replace the sharper picture.
+                        let sharper = loaded.map { $0.key == id && $0.image.longSide > image.longSide } ?? false
+                        if !Task.isCancelled, !sharper { loaded = (id, image) }
+                    }
             } catch {
                 let mapped = error as? MediaFailure ?? .failed(APIError.from(transport: error))
                 guard !mapped.isCancellation, !Task.isCancelled else { return }
@@ -85,6 +152,7 @@ struct MediaStatusTile: View {
         switch failure {
         case .downloadsOff: "arrow.down.circle.dotted"
         case .missing, .undecodable: "photo"
+        case .heldBack: "arrow.down.circle"
         case .sessionEnded, .failed: "exclamationmark.triangle"
         }
     }
@@ -93,6 +161,7 @@ struct MediaStatusTile: View {
         switch failure {
         case .downloadsOff: "media.downloadsOff"
         case .missing, .undecodable: "media.missing"
+        case .heldBack: "media.heldBack"
         case .sessionEnded, .failed: "media.failed"
         }
     }

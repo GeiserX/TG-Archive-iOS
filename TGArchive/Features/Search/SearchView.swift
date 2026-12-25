@@ -5,6 +5,8 @@ import SwiftUI
 struct SearchView: View {
     let session: Session
     @State private var navigation = ChatNavigation()
+    /// The iPhone's stack: the chat a hit opened.
+    @State private var path: [Route] = []
 
     var body: some View {
         if DeviceLayout.isPad {
@@ -12,7 +14,7 @@ struct SearchView: View {
                 SearchScreen(session: session)
             }
         } else {
-            NavigationStack {
+            NavigationStack(path: $path) {
                 SearchScreen(session: session)
                     .chatRoutes(session: session)
             }
@@ -23,8 +25,10 @@ struct SearchView: View {
 struct SearchScreen: View {
     let session: Session
     @Environment(SessionStore.self) private var store: SessionStore?
+    @Environment(\.knownChats) private var knownChats
     @State private var model: SearchModel
     @State private var text = ""
+    @FocusState private var isTyping: Bool
 
     init(session: Session) {
         self.session = session
@@ -39,7 +43,7 @@ struct SearchScreen: View {
                 }
             }
             ForEach(model.results, id: \.key) { hit in
-                NavigationLink(value: hit.route) {
+                ChatRowLink(route: hit.route, isTyping: $isTyping) {
                     SearchRow(hit: hit, query: model.appliedQuery ?? "")
                 }
                 .selectedRow(hit.route)
@@ -61,12 +65,16 @@ struct SearchScreen: View {
             }
         }
         .listStyle(.plain)
+        .navigationLinkIndicatorVisibility(.hidden)
         .padScrollEdge()
         .overlay { emptyState }
         .navigationTitle(Text("tab.search"))
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text("search.prompt"))
+        .searchFocused($isTyping)
+        .closesKeyboardOnReturn()
         .autocorrectionDisabled()
+        .onChange(of: model.results) { _, hits in knownChats?.add(hits) }
         .errorBanner(model.indexed ? nil : String(localized: "search.notIndexed"))
         .task(id: text) {
             model.sessionEnded = { [weak store] client in await store?.sessionEnded(client) }
@@ -117,7 +125,7 @@ struct SearchRow: View {
                 byline
                 snippet
                 if hit.isDeleted {
-                    Label("chat.deleted", systemImage: "trash")
+                    note("chat.deleted", symbol: "trash")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -184,13 +192,21 @@ struct SearchRow: View {
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 6 : 3)
         }
         if hit.matchedIn == "transcript" {
-            Label("search.matchedTranscript", systemImage: "waveform")
+            note("search.matchedTranscript", symbol: "waveform")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         } else if text == nil {
-            Label("search.noText", systemImage: "text.bubble")
+            note("search.noText", symbol: "text.bubble")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Not a `Label`: a list gives a label's icon a column of its own, out of line with the text above.
+    private func note(_ key: LocalizedStringKey, symbol: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: symbol).accessibilityHidden(true)
+            Text(key)
         }
     }
 

@@ -61,10 +61,9 @@ final class ChatListModel {
         await run { generation in await self.loadPage(query, offset: offset, generation: generation) }
     }
 
-    /// After an error: the next page when rows show, else the first.
+    /// After an error: the next page when rows show, else the first. The error stays until the answer.
     func retry() async {
         let query = appliedQuery ?? Query()
-        error = nil
         if chats.isEmpty {
             await run { generation in await self.loadFirstPage(query, generation: generation) }
         } else {

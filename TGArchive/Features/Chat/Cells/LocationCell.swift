@@ -4,10 +4,11 @@ import SwiftUI
 /// A location, a venue or a live location, drawn the same way for the three: the map picture the archive kept
 /// with a marker at its centre, else a still MapKit map with a marker at the point, else a tile saying why
 /// there is no map. Under it the venue's name and address, or the coordinates, and "Open in Maps" when there
-/// is a point. Tapping opens Apple Maps at the point.
+/// is a point. The map runs edge to edge in the bubble. Tapping opens Apple Maps at the point.
 struct LocationCell: View {
     let content: LocationContent
     let context: ThreadContext
+    let footer: MessageFooter?
     @Environment(\.openURL) private var openURL
     @Environment(\.displayScale) private var displayScale
 
@@ -17,35 +18,16 @@ struct LocationCell: View {
         Button {
             if let url = content.mapsURL { openURL(url) }
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 0) {
                 picture
-                    .frame(width: MediaFrame.width, height: height)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                if content.kind == .geoLive {
-                    Label("preview.kind.liveLocation", systemImage: "location.fill")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let title = content.title {
-                    Text(verbatim: title)
-                        .font(.subheadline.weight(.semibold))
-                }
-                if let address = content.address {
-                    Text(verbatim: address)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if let coordinates = content.coordinates {
-                    Text(verbatim: coordinates)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                if content.mapsURL != nil {
-                    Label("chat.location.openInMaps", systemImage: "arrow.up.forward.square")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tint)
-                }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: height)
+                    .clipped()
+                details
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
             }
-            .frame(width: MediaFrame.width, alignment: .leading)
+            .frame(maxWidth: MediaFrame.maxWidth, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -55,11 +37,44 @@ struct LocationCell: View {
         .accessibilityHint(content.mapsURL == nil ? Text(verbatim: "") : Text("chat.location.openInMaps"))
     }
 
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if content.kind == .geoLive {
+                Label("preview.kind.liveLocation", systemImage: "location.fill")
+                    .font(.caption)
+                    .foregroundStyle(Color.bubbleMeta)
+            }
+            if let title = content.title {
+                Text(verbatim: title)
+                    .font(.subheadline.weight(.semibold))
+            }
+            if let address = content.address {
+                Text(verbatim: address)
+                    .font(.caption)
+                    .foregroundStyle(Color.bubbleMeta)
+            } else if let coordinates = content.coordinates {
+                Text(verbatim: coordinates)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Color.bubbleMeta)
+            }
+            CellLastLine(footer: footer) {
+                if content.mapsURL != nil {
+                    Label("chat.location.openInMaps", systemImage: "arrow.up.forward.square")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tint)
+                } else {
+                    Text(verbatim: "").font(.caption)
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+    }
+
     @ViewBuilder
     private var picture: some View {
         if let picture = content.mapPicture, !context.noDownload {
-            RemoteImage(endpoint: .media(ref: context.ref, key: picture.key),
-                        maxPixelSize: Int((MediaFrame.width * displayScale).rounded(.up))) { image in
+            RemoteImage(endpoint: picture.original(in: context.ref),
+                        maxPixelSize: Int((MediaFrame.maxWidth * displayScale).rounded(.up))) { image in
                 // The server's map picture is centred on the point.
                 image.resizable().scaledToFill()
                     .overlay { MapPin() }
@@ -88,9 +103,9 @@ struct LocationCell: View {
                 Text(verbatim: content.unavailableText ?? String(localized: "preview.kind.location"))
                     .font(.caption)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.bubbleMeta)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.quaternary)
+            .background(.quaternary.opacity(0.6))
         }
     }
 
@@ -101,7 +116,8 @@ struct LocationCell: View {
         default: String(localized: "preview.kind.location")
         }
         let missing = content.mapPicture == nil ? content.unavailableText : nil
-        let parts = [kind, content.title, content.address ?? content.coordinates, missing]
+        let parts = [kind, content.title, content.address ?? content.coordinates, missing,
+                     footer?.accessibilityText]
         return Text(verbatim: parts.compactMap(\.self).joined(separator: ", "))
     }
 }

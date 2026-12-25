@@ -54,27 +54,34 @@ struct ConnectView: View {
         }
     }
 
-    private var errorMessage: String? { model.error?.message }
+    private var errorMessage: String? { model.error?.connectMessage }
 
-    /// Retrying makes sense for a failed probe, not for a server that needs setting up first.
-    private var retry: (() -> Void)? {
-        guard model.error != nil, !model.needsServerSetup else { return nil }
-        return { connect() }
+    private var retry: (() async -> Void)? {
+        guard model.error?.canRetry == true else { return nil }
+        return {
+            addressFocused = false
+            if await model.connect(using: store, retrying: true) { onConnected?() }
+        }
     }
 
     private var addressSection: some View {
         Section {
-            TextField(text: $model.address, prompt: Text("connect.address.prompt")) {
-                Text("connect.address.label")
+            HStack {
+                TextField(text: $model.address, prompt: Text("connect.address.prompt")) {
+                    Text("connect.address.label")
+                }
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .focused($addressFocused)
+                .onSubmit { connect() }
+                .accessibilityIdentifier("connect.address")
+
+                ClearButton(text: $model.address)
+                    .accessibilityIdentifier("connect.address.clear")
             }
-            .keyboardType(.URL)
-            .textContentType(.URL)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .submitLabel(.go)
-            .focused($addressFocused)
-            .onSubmit { connect() }
-            .accessibilityIdentifier("connect.address")
         } header: {
             Text("connect.address.label")
         } footer: {
@@ -134,10 +141,7 @@ struct ConnectView: View {
 
     private var header: some View {
         VStack(spacing: 12) {
-            Image(systemName: "archivebox")
-                .font(.system(size: 48))
-                .foregroundStyle(.tint)
-                .accessibilityHidden(true)
+            AppMark()
             Text("app.name")
                 .font(.largeTitle.bold())
                 .accessibilityAddTraits(.isHeader)

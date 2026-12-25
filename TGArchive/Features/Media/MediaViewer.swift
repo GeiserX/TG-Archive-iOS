@@ -71,7 +71,7 @@ struct MediaViewer: View {
             // The same request as the thumbnail under a loading photo, so it usually comes from memory.
             guard canShare, let session, let store else { return }
             shareThumbnail = try? await MediaLoader.current(for: session, in: store)
-                .image(for: .thumbnail(size: .large, ref: target.ref, key: target.media.key), maxPixelSize: 400)
+                .image(for: target.media.thumbnail(in: target.ref), maxPixelSize: 400)
         }
     }
 
@@ -101,7 +101,7 @@ private struct PhotoViewer: View {
                     .ignoresSafeArea()
                     .accessibilityIdentifier("media.viewer.photo")
             } else {
-                RemoteImage(endpoint: .thumbnail(size: .large, ref: target.ref, key: target.media.key),
+                RemoteImage(endpoint: target.media.thumbnail(in: target.ref),
                             maxPixelSize: 400) { thumbnail in
                     thumbnail.resizable().scaledToFit()
                 } placeholder: {
@@ -120,7 +120,7 @@ private struct PhotoViewer: View {
         }
         .task(id: target) {
             do {
-                image = try await loader.image(for: .media(ref: target.ref, key: target.media.key), maxPixelSize: 4096)
+                image = try await loader.image(for: target.media.original(in: target.ref), maxPixelSize: 4096)
             } catch {
                 let mapped = error as? MediaFailure ?? .failed(APIError.from(transport: error))
                 guard !mapped.isCancellation, !Task.isCancelled else { return }
@@ -152,7 +152,7 @@ private struct VideoViewer: View {
         }
         .task(id: target) {
             guard !Task.isCancelled else { return }
-            let asset = PlayerFactory.asset(for: .media(ref: target.ref, key: target.media.key), client: client)
+            let asset = PlayerFactory.asset(for: target.media.original(in: target.ref), client: client)
             let item = AVPlayerItem(asset: asset)
             if target.media.type == .animation {
                 let queue = AVQueuePlayer()

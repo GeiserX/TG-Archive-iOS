@@ -9,6 +9,11 @@ enum Route: Hashable, Sendable {
     /// The archived chats: the same list with `archived=true`.
     case archived
 
+    /// A thread, which an iPad opens beside the list. The other screens are lists, and go on the sidebar's stack.
+    var isChat: Bool {
+        if case .chat = self { true } else { false }
+    }
+
     /// True when both lead to the same screen. Titles are left out: a refreshed list can carry a chat's new
     /// title while the open chat keeps the one it was opened with.
     func isSameScreen(as other: Route?) -> Bool {

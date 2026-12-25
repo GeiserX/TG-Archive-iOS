@@ -6,6 +6,7 @@ struct MainTabView: View {
     let session: Session
 
     @Environment(SessionStore.self) private var store
+    @State private var knownChats = KnownChats()
 
     var body: some View {
         // The banners sit above the tabs, never in an inset over them: the tabs' navigation bars do not move
@@ -31,6 +32,7 @@ struct MainTabView: View {
             }
         }
         .animation(.default, value: store.connectionProblem)
+        .environment(\.knownChats, knownChats)
     }
 
     /// An iPad window draws its controls in its top-leading corner, over whatever is there. The banners start

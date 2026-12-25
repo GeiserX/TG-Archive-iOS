@@ -1,5 +1,5 @@
 /* App name, shown on the connect and About screens. */
-"app.name" = "TG Archive";
+"app.name" = "Archive TG";
 
 /* Errors from the archive server, one per kind (APIError.message). */
 "api.error.unauthorized" = "Tu sesión en este servidor ha terminado. Puede que haya caducado, que se haya cerrado en otro sitio o que el enlace se haya revocado. Vuelve a iniciar sesión.";
@@ -9,13 +9,14 @@
 "api.error.badRequest" = "Tu servidor no ha aceptado esta petición.";
 "api.error.setupRequired" = "Tu servidor no tiene ningún modo de inicio de sesión configurado.";
 "api.error.serverUnavailable" = "Tu servidor no puede conectar con su base de datos.";
-"api.error.server %lld" = "Tu servidor ha respondido con un error (%lld).";
+"api.error.server %lld" = "Tu servidor tiene un problema (error %lld). Vuelve a intentarlo en unos minutos. Si continúa, revisa el servidor.";
+"api.error.status %lld" = "Tu servidor ha respondido con un error (%lld).";
 "api.error.notAnArchiveServer" = "Esto no parece un servidor de Telegram-Archive.";
 "api.error.httpsRequired" = "Los servidores remotos necesitan https. Pon tu servidor detrás de un proxy inverso con certificado.";
 "api.error.cancelled" = "Se ha cancelado la petición.";
 "api.error.timedOut" = "Tu servidor ha tardado demasiado en responder.";
-"api.error.certificate" = "No se puede confiar en el certificado de tu servidor.";
-"api.error.offline" = "No se puede conectar con tu servidor. Comprueba la conexión y vuelve a intentarlo.";
+"api.error.certificate" = "Este dispositivo no confía en el certificado de tu servidor. Tu servidor necesita un certificado de una autoridad pública, como Let's Encrypt, o instala tu propia autoridad en este dispositivo.";
+"api.error.offline" = "No se puede conectar con tu servidor. Comprueba tu conexión y que tu servidor esté encendido.";
 "api.error.decoding" = "Tu servidor ha enviado una respuesta que esta versión no sabe leer.";
 
 /* Connecting and signing in (SessionError.message). */
@@ -24,15 +25,17 @@
 "session.error.busy" = "Ya se está iniciando sesión.";
 "session.error.wrongCredentials" = "Usuario o contraseña incorrectos.";
 "session.error.invalidLink" = "Este enlace no es válido, se ha revocado o ha caducado.";
+"session.error.otherServer" = "Este enlace es de otro servidor. Toca Otro servidor y pégalo allí.";
 
 /* The error banner (ErrorBanner). */
 "banner.retry" = "Reintentar";
 "banner.dismiss" = "Cerrar";
 
 "common.cancel" = "Cancelar";
+"field.clear" = "Borrar texto";
 
 /* Connect screen. */
-"connect.intro" = "TG Archive lee las copias de Telegram-Archive, un servidor de código abierto que instalas tú. Escribe su dirección para leer aquí tu archivo.";
+"connect.intro" = "Archive TG lee las copias de Telegram-Archive, un servidor de código abierto que instalas tú. Escribe su dirección para leer aquí tu archivo.";
 "connect.docs" = "¿Qué es Telegram-Archive?";
 "connect.address.label" = "Dirección del servidor";
 "connect.address.prompt" = "archive.example.com";
@@ -41,6 +44,9 @@
 "connect.paste.label" = "¿Tienes un enlace compartido?";
 "connect.paste.footer" = "Pega un enlace compartido para abrir el archivo al que da acceso, sin cuenta.";
 "connect.setup.docs" = "Cómo configurar el inicio de sesión en tu servidor";
+"connect.error.offline" = "Nada responde en esta dirección. Comprueba la dirección y su puerto, y que tu servidor esté encendido.";
+"connect.error.timedOut" = "Esta dirección ha tardado demasiado en responder. Comprueba la dirección y su puerto, y que tu servidor esté encendido.";
+"connect.error.noHTTPS" = "Nada responde por https en esta dirección. Si tu servidor usa http sin cifrar, escribe http:// delante.";
 "connect.demo" = "Probar la demo";
 "connect.demo.footer" = "Explora un archivo inventado que viene con la app, sin servidor ni cuenta.";
 "demo.banner" = "Demo: chats inventados, no es un archivo real";
@@ -64,7 +70,7 @@
 "signin.token.prompt" = "Enlace compartido o token";
 "signin.token.footer" = "Pega el enlace completo o solo su token.";
 "signin.submit" = "Iniciar sesión";
-"signin.footer.oneSession" = "TG Archive mantiene una sola sesión en tu servidor y la cierra cuando sales, así que nunca expulsa la sesión de tu navegador.";
+"signin.footer.oneSession" = "Archive TG mantiene una sola sesión en tu servidor y la cierra cuando sales, así que nunca expulsa la sesión de tu navegador.";
 "signin.notice.expired" = "Tu sesión ha caducado. Vuelve a iniciar sesión.";
 "signin.notice.localSignOut" = "No se pudo contactar con tu servidor al cerrar la sesión, así que allí sigue abierta hasta que caduque.";
 
@@ -104,19 +110,19 @@
 "settings.about" = "Acerca de";
 "settings.signOut" = "Cerrar sesión";
 "settings.signOut.confirm.title" = "¿Cerrar sesión en este servidor?";
-"settings.signOut.confirm.message" = "TG Archive cierra su sesión en tu servidor y elimina todo lo que guardó en este dispositivo.";
+"settings.signOut.confirm.message" = "Archive TG cierra su sesión en tu servidor y elimina de este dispositivo tu inicio de sesión, su caché y las copias temporales de archivos. La dirección del servidor y el usuario se quedan para rellenarlos la próxima vez. Los archivos que guardaste en otro sitio se quedan donde los guardaste.";
 "settings.disconnect" = "Desconectar";
 "settings.disconnect.confirm.title" = "¿Desconectar de este servidor?";
-"settings.disconnect.confirm.message" = "TG Archive elimina todo lo que guardó en este dispositivo.";
+"settings.disconnect.confirm.message" = "Archive TG elimina de este dispositivo su caché y las copias temporales de archivos. La dirección del servidor se queda para rellenarla la próxima vez. Los archivos que guardaste en otro sitio se quedan donde los guardaste.";
 
 /* About. */
 "about.title" = "Acerca de";
 "about.version %@" = "Versión %@";
-"about.disclaimer" = "TG Archive forma parte del proyecto de código abierto Telegram-Archive y es independiente de Telegram. Lee copias de seguridad hechas por Telegram-Archive, un servidor que instalas tú, que usa la API de Telegram.";
+"about.disclaimer" = "Archive TG forma parte del proyecto de código abierto Telegram-Archive y es independiente de Telegram. Lee copias de seguridad hechas por Telegram-Archive, un servidor que instalas tú, que usa la API de Telegram.";
 "about.privacy" = "Política de privacidad";
 "about.source" = "Código fuente";
 "about.license" = "Licencia (GPL-3.0-or-later)";
-"about.license.footer" = "TG Archive es software libre bajo la Licencia Pública General de GNU, versión 3 o posterior. El código fuente de cada versión es público.";
+"about.license.footer" = "Archive TG es software libre bajo la Licencia Pública General de GNU, versión 3 o posterior. El código fuente de cada versión es público.";
 
 /* Chat list (tab Chats). */
 "chats.title" = "Chats";
@@ -133,7 +139,6 @@
 "chats.preview.sender %@ %@%@" = "%1$@: %2$@%3$@";
 "chat.deletedAccount" = "Cuenta eliminada";
 "chat.placeholder" = "Pronto verás aquí los mensajes";
-"list.retry" = "Reintentar";
 
 /* The relative date of a row. */
 "date.yesterday" = "Ayer";
@@ -196,20 +201,27 @@
 /* Image tiles when an image does not load. */
 "media.downloadsOff" = "Las descargas están desactivadas para este acceso";
 "media.missing" = "Sin vista previa";
+"media.heldBack" = "Toca para cargar";
 "media.failed" = "No se pudo cargar";
 
 /* The thread (a chat's messages). */
 "chat.empty" = "Sin mensajes";
+"chat.start" = "Inicio de este chat en el archivo";
+"chat.start.topic" = "Inicio de este tema en el archivo";
 "chat.day.today" = "Hoy";
 "chat.deleted" = "Eliminado en Telegram";
 "chat.edited" = "editado";
 "chat.pinned" = "Fijado";
 "chat.forwardedFrom %@" = "Reenviado de %@";
 "chat.replyTo %@ %@" = "Respuesta a %1$@: %2$@";
+"chat.linkPreview" = "Vista previa del enlace";
 "chat.service" = "Evento del chat";
 "chat.reaction.custom" = "Emoji personalizado";
 "chat.reactions.takenBack %lld" = "Retiradas: %lld";
 "chat.jumpToLatest" = "Ir al final";
+"chat.members %lld" = "^[%lld miembro](inflect: true)";
+"chat.subscribers %lld" = "^[%lld suscriptor](inflect: true)";
+"chat.album.position %lld %lld" = "Elemento %lld de %lld";
 "chat.unavailable" = "Este chat ya no está disponible para este acceso";
 "chat.unavailable.ok" = "Aceptar";
 "chat.play" = "Reproducir";

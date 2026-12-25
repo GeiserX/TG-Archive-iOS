@@ -15,8 +15,9 @@ struct StickerCell: View {
                                                                       noDownload: context.noDownload) {
                 MediaPlaceholder(reason, height: 96)
                     .frame(width: side)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             } else if content.isStatic {
-                RemoteImage(endpoint: .media(ref: context.ref, key: content.media.key),
+                RemoteImage(endpoint: content.media.original(in: context.ref),
                             maxPixelSize: Int((side * displayScale).rounded(.up))) { image in
                     image.resizable().scaledToFit()
                 } placeholder: { failure in

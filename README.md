@@ -2,11 +2,11 @@
   <img src="docs/images/banner.svg" alt="TG-Archive-iOS" width="900"/>
 </h1>
 
-TG Archive is the iPhone and iPad reader for [Telegram-Archive](https://github.com/GeiserX/Telegram-Archive), the open-source server you run yourself to back up your chats. Point it at your server, sign in with a viewer account or a share link, and read, search and open your archived chats natively on the iPhone or iPad.
+Archive TG is the iPhone and iPad reader for [Telegram-Archive](https://github.com/GeiserX/Telegram-Archive), the open-source server you run yourself to back up your chats. Point it at your server, sign in with a viewer account or a share link, and read, search and open your archived chats natively on the iPhone or iPad.
 
-TG Archive is part of the open-source Telegram-Archive project and is independent of Telegram; the server you run uses the Telegram API.
+Archive TG is part of the open-source Telegram-Archive project and is independent of Telegram; the server you run uses the Telegram API.
 
-Status: v0.2.6 is being prepared for TestFlight and the App Store.
+**[Get it on the App Store](https://apps.apple.com/app/id6820441174)** for iPhone and iPad with iOS or iPadOS 18 or later.
 
 ## Features
 
@@ -22,7 +22,7 @@ Status: v0.2.6 is being prepared for TestFlight and the App Store.
 ## Quick start
 
 1. Run a Telegram-Archive server with its viewer enabled. Its [documentation](https://github.com/GeiserX/Telegram-Archive) covers the install, viewer accounts and share links. A server outside your local network needs https.
-2. Install TG Archive (TestFlight and App Store links will be here once it ships), or build it as below.
+2. Install Archive TG from the [App Store](https://apps.apple.com/app/id6820441174), or build it as below.
 3. Enter your server's address, or paste a share link, and sign in.
 
 ### Build from source

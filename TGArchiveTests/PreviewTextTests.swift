@@ -296,7 +296,7 @@ struct LocalizedStringsTests {
         let keys = ["chats.title", "chats.search.prompt", "chats.archived %lld", "chats.archived.title",
                     "chats.archived.empty", "chats.empty", "chats.folders", "chats.folder.all", "chats.forum",
                     "chats.preview.empty", "chats.preview.sender %@ %@%@", "chat.deletedAccount",
-                    "chat.placeholder", "list.retry", "date.yesterday", "topics.empty", "topics.untitled",
+                    "chat.placeholder", "date.yesterday", "topics.empty", "topics.untitled",
                     "topics.closed", "topics.pinned", "topics.messageCount %lld", "media.downloadsOff",
                     "media.missing", "media.failed"]
         for localization in ["en", "es"] {

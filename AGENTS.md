@@ -1,6 +1,6 @@
 # TG-Archive-iOS: agent notes
 
-TG Archive is the read-only iPhone and iPad client for a self-hosted
+Archive TG is the read-only iPhone and iPad client for a self-hosted
 [Telegram-Archive](https://github.com/GeiserX/Telegram-Archive) server. SwiftUI, Swift 6, iOS 18, no
 third-party packages. The one design the code follows is [docs/DESIGN.md](docs/DESIGN.md); read it
 before changing anything.
@@ -60,7 +60,7 @@ one-line note in that document.
 
 ## Naming and disclosure
 
-- The app is "TG Archive" everywhere: display name, store name, About screen. "Telegram" is never part
+- The app is "Archive TG" everywhere: display name, store name, About screen. "Telegram" is never part
   of the app name, subtitle, keywords, bundle id or icon.
 - The icon is the Telegram-Archive mark, the same as the server project's: an open ring that runs back
   around two message rows, in our teal. No paper plane. Never Telegram's own logo,

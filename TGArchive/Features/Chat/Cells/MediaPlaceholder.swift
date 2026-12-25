@@ -17,7 +17,7 @@ struct MediaTarget: Hashable, Sendable, Identifiable {
 }
 
 /// The tile for media the app does not ask the server for: downloads off, skipped by the archive, not
-/// downloaded yet, or a kind this version does not draw.
+/// downloaded yet, or a kind this version does not draw. The bubble clips it, as it clips a picture.
 struct MediaPlaceholder: View {
     let symbol: String
     let title: String
@@ -47,10 +47,10 @@ struct MediaPlaceholder: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .foregroundStyle(.secondary)
-        .padding(10)
+        .foregroundStyle(Color.bubbleMeta)
+        .padding(12)
         .frame(maxWidth: .infinity, minHeight: height)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(.quaternary.opacity(0.6))
         .accessibilityElement(children: .combine)
     }
 }
@@ -66,27 +66,7 @@ struct MediaUnavailableLine: View {
             Image(systemName: reason.symbol)
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
-    }
-}
-
-/// A file's frame: its own aspect ratio, kept within sane bounds, so a row does not jump when the image comes.
-enum MediaFrame {
-    static let width: CGFloat = 240
-
-    static func aspectRatio(_ media: MessageMedia, fallback: CGFloat = 4.0 / 3.0) -> CGFloat {
-        guard let width = media.width, let height = media.height, width > 0, height > 0 else { return fallback }
-        return min(max(CGFloat(width) / CGFloat(height), 0.5), 2.2)
-    }
-
-    /// `m:ss`, or `h:mm:ss` from an hour.
-    static func duration(_ seconds: Double?) -> String? {
-        guard let seconds, seconds.isFinite, seconds >= 0 else { return nil }
-        let total = Int(seconds.rounded())
-        let (hours, minutes, rest) = (total / 3600, total % 3600 / 60, total % 60)
-        return hours > 0
-            ? String(format: "%d:%02d:%02d", hours, minutes, rest)
-            : String(format: "%d:%02d", minutes, rest)
+        .foregroundStyle(Color.bubbleMeta)
     }
 }
 

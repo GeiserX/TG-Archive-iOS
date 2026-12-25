@@ -47,6 +47,49 @@ enum APIError: Error, Equatable, Sendable {
 
     var isCancellation: Bool { self == .transport(.cancelled) }
 
+    /// The same request can work later. Anything else needs another input, another login or another server.
+    var canRetry: Bool {
+        switch self {
+        case .transport(.appTransportSecurityRequiresSecureConnection): false
+        case .transport: !isCertificate
+        case let .server(status, _): status >= 500
+        case .serverUnavailable: !isSetupMissing
+        case .decoding: true
+        case .unauthorized, .forbidden, .notFound, .rateLimited, .badRequest, .notAnArchiveServer: false
+        }
+    }
+
+    /// The server answers, but nobody set up a way to sign in.
+    private var isSetupMissing: Bool {
+        guard case let .serverUnavailable(detail) = self else { return false }
+        return detail?.localizedCaseInsensitiveContains("not configured") == true
+    }
+
+    /// The server's certificate was refused. Any other failed handshake (`.secureConnectionFailed`) means that
+    /// nothing speaks https there, as at a plain-http port.
+    var isCertificate: Bool {
+        switch self {
+        case .transport(.serverCertificateUntrusted), .transport(.serverCertificateHasBadDate),
+             .transport(.serverCertificateHasUnknownRoot), .transport(.serverCertificateNotYetValid): true
+        default: false
+        }
+    }
+
+    /// The sentence for the server page, where the address itself can be wrong.
+    var connectMessage: String {
+        switch self {
+        case .transport(.timedOut):
+            String(localized: "connect.error.timedOut")
+        case .transport(.appTransportSecurityRequiresSecureConnection), .transport(.cancelled),
+             .transport(.notConnectedToInternet), .transport(.dataNotAllowed):
+            message
+        case .transport where !isCertificate:
+            String(localized: "connect.error.offline")
+        default:
+            message
+        }
+    }
+
     /// One localized sentence per case, for the error banner.
     var message: String {
         switch self {
@@ -60,12 +103,12 @@ enum APIError: Error, Equatable, Sendable {
             String(localized: "api.error.rateLimited")
         case .badRequest:
             String(localized: "api.error.badRequest")
-        case let .serverUnavailable(detail):
-            detail?.localizedCaseInsensitiveContains("not configured") == true
+        case .serverUnavailable:
+            isSetupMissing
                 ? String(localized: "api.error.setupRequired")
                 : String(localized: "api.error.serverUnavailable")
         case let .server(status, _):
-            String(localized: "api.error.server \(status)")
+            status >= 500 ? String(localized: "api.error.server \(status)") : String(localized: "api.error.status \(status)")
         case .notAnArchiveServer:
             String(localized: "api.error.notAnArchiveServer")
         case .transport(.appTransportSecurityRequiresSecureConnection):
@@ -74,9 +117,7 @@ enum APIError: Error, Equatable, Sendable {
             String(localized: "api.error.cancelled")
         case .transport(.timedOut):
             String(localized: "api.error.timedOut")
-        case .transport(.serverCertificateUntrusted), .transport(.serverCertificateHasBadDate),
-             .transport(.serverCertificateHasUnknownRoot), .transport(.serverCertificateNotYetValid),
-             .transport(.secureConnectionFailed):
+        case .transport where isCertificate:
             String(localized: "api.error.certificate")
         case .transport:
             String(localized: "api.error.offline")

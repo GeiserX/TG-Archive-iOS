@@ -1,5 +1,5 @@
 /* App name, shown on the connect and About screens. */
-"app.name" = "TG Archive";
+"app.name" = "Archive TG";
 
 /* Errors from the archive server, one per kind (APIError.message). */
 "api.error.unauthorized" = "Your session on this server ended. It may have expired, been signed out elsewhere, or the link may have been revoked. Sign in again.";
@@ -9,13 +9,14 @@
 "api.error.badRequest" = "Your server did not accept this request.";
 "api.error.setupRequired" = "Your server has no login mode configured.";
 "api.error.serverUnavailable" = "Your server can't reach its database.";
-"api.error.server %lld" = "Your server answered with an error (%lld).";
+"api.error.server %lld" = "Your server has a problem (error %lld). Try again in a few minutes. If it goes on, check the server.";
+"api.error.status %lld" = "Your server answered with an error (%lld).";
 "api.error.notAnArchiveServer" = "This does not look like a Telegram-Archive server.";
 "api.error.httpsRequired" = "Remote servers need https. Put your server behind a reverse proxy with a certificate.";
 "api.error.cancelled" = "The request was cancelled.";
 "api.error.timedOut" = "Your server took too long to answer.";
-"api.error.certificate" = "Your server's certificate can't be trusted.";
-"api.error.offline" = "Can't reach your server. Check your connection and try again.";
+"api.error.certificate" = "This device doesn't trust your server's certificate. Your server needs a certificate from a public authority, such as Let's Encrypt, or install your own authority on this device.";
+"api.error.offline" = "Can't reach your server. Check your connection, and that your server is on.";
 "api.error.decoding" = "Your server sent an answer this version can't read.";
 
 /* Connecting and signing in (SessionError.message). */
@@ -24,15 +25,17 @@
 "session.error.busy" = "Already signing in.";
 "session.error.wrongCredentials" = "Wrong username or password.";
 "session.error.invalidLink" = "This link is invalid, revoked or expired.";
+"session.error.otherServer" = "This link is for another server. Tap Other Server and paste the link there.";
 
 /* The error banner (ErrorBanner). */
 "banner.retry" = "Retry";
 "banner.dismiss" = "Close";
 
 "common.cancel" = "Cancel";
+"field.clear" = "Clear text";
 
 /* Connect screen. */
-"connect.intro" = "TG Archive reads the backups of Telegram-Archive, an open source server you run yourself. Enter its address to read your archive here.";
+"connect.intro" = "Archive TG reads the backups of Telegram-Archive, an open source server you run yourself. Enter its address to read your archive here.";
 "connect.docs" = "What is Telegram-Archive?";
 "connect.address.label" = "Server address";
 "connect.address.prompt" = "archive.example.com";
@@ -41,6 +44,9 @@
 "connect.paste.label" = "Have a share link?";
 "connect.paste.footer" = "Paste a share link to open the archive it gives access to, without an account.";
 "connect.setup.docs" = "How to set up sign-in on your server";
+"connect.error.offline" = "Nothing answers at this address. Check the address and its port, and that your server is on.";
+"connect.error.timedOut" = "This address took too long to answer. Check the address and its port, and that your server is on.";
+"connect.error.noHTTPS" = "Nothing answers over https at this address. If your server uses plain http, type http:// in front of it.";
 "connect.demo" = "Try the Demo";
 "connect.demo.footer" = "Browse an invented archive built into the app, with no server and no account.";
 "demo.banner" = "Demo: invented chats, not a real archive";
@@ -64,7 +70,7 @@
 "signin.token.prompt" = "Share link or token";
 "signin.token.footer" = "Paste the whole link or only its token.";
 "signin.submit" = "Sign In";
-"signin.footer.oneSession" = "TG Archive keeps one session on your server and ends it when you sign out, so it never pushes out your browser's session.";
+"signin.footer.oneSession" = "Archive TG keeps one session on your server and ends it when you sign out, so it never pushes out your browser's session.";
 "signin.notice.expired" = "Your session expired. Sign in again.";
 "signin.notice.localSignOut" = "Your server couldn't be reached while signing out, so its session stays open there until it expires.";
 
@@ -104,19 +110,19 @@
 "settings.about" = "About";
 "settings.signOut" = "Sign Out";
 "settings.signOut.confirm.title" = "Sign out of this server?";
-"settings.signOut.confirm.message" = "TG Archive ends its session on your server and removes everything it kept on this device.";
+"settings.signOut.confirm.message" = "Archive TG ends its session on your server and removes your login, its cache and temporary file copies from this device. Your server address and username stay to fill in next time. Files you saved elsewhere stay where you saved them.";
 "settings.disconnect" = "Disconnect";
 "settings.disconnect.confirm.title" = "Disconnect from this server?";
-"settings.disconnect.confirm.message" = "TG Archive removes everything it kept on this device.";
+"settings.disconnect.confirm.message" = "Archive TG removes its cache and temporary file copies from this device. Your server address stays to fill in next time. Files you saved elsewhere stay where you saved them.";
 
 /* About. */
 "about.title" = "About";
 "about.version %@" = "Version %@";
-"about.disclaimer" = "TG Archive is part of the open-source Telegram-Archive project and is independent of Telegram. It reads backups made by Telegram-Archive, a server you run yourself, which uses the Telegram API.";
+"about.disclaimer" = "Archive TG is part of the open-source Telegram-Archive project and is independent of Telegram. It reads backups made by Telegram-Archive, a server you run yourself, which uses the Telegram API.";
 "about.privacy" = "Privacy Policy";
 "about.source" = "Source Code";
 "about.license" = "License (GPL-3.0-or-later)";
-"about.license.footer" = "TG Archive is free software under the GNU General Public License, version 3 or later. The source code of every version is public.";
+"about.license.footer" = "Archive TG is free software under the GNU General Public License, version 3 or later. The source code of every version is public.";
 
 /* Chat list (tab Chats). */
 "chats.title" = "Chats";
@@ -133,7 +139,6 @@
 "chats.preview.sender %@ %@%@" = "%1$@: %2$@%3$@";
 "chat.deletedAccount" = "Deleted account";
 "chat.placeholder" = "Messages open here soon";
-"list.retry" = "Retry";
 
 /* The relative date of a row. */
 "date.yesterday" = "Yesterday";
@@ -196,20 +201,27 @@
 /* Image tiles when an image does not load. */
 "media.downloadsOff" = "Downloads are off for this login";
 "media.missing" = "No preview";
+"media.heldBack" = "Tap to load";
 "media.failed" = "Couldn't load";
 
 /* The thread (a chat's messages). */
 "chat.empty" = "No messages";
+"chat.start" = "Start of this chat in the archive";
+"chat.start.topic" = "Start of this topic in the archive";
 "chat.day.today" = "Today";
 "chat.deleted" = "Deleted in Telegram";
 "chat.edited" = "edited";
 "chat.pinned" = "Pinned";
 "chat.forwardedFrom %@" = "Forwarded from %@";
 "chat.replyTo %@ %@" = "Reply to %1$@: %2$@";
+"chat.linkPreview" = "Link preview";
 "chat.service" = "Chat event";
 "chat.reaction.custom" = "Custom emoji";
 "chat.reactions.takenBack %lld" = "%lld taken back";
 "chat.jumpToLatest" = "Jump to latest";
+"chat.members %lld" = "^[%lld member](inflect: true)";
+"chat.subscribers %lld" = "^[%lld subscriber](inflect: true)";
+"chat.album.position %lld %lld" = "Item %lld of %lld";
 "chat.unavailable" = "This chat is no longer available to this login";
 "chat.unavailable.ok" = "OK";
 "chat.play" = "Play";

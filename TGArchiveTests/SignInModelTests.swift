@@ -21,6 +21,8 @@ struct SignInModelTests {
               ("  demo-share-link-not-a-secret \n", "demo-share-link-not-a-secret"),
               ("0f3c9a", "0f3c9a"),
               ("not hex, with spaces", "not hex, with spaces"),
+              ("0f3c\n9a", "0f3c9a"),
+              ("https://archive.example.com/#token=0f3c\n 9a", "0f3c9a"),
               ("#token=", "#token="),
           ])
     func tokenValue(_ typed: String, _ sent: String) {
@@ -109,6 +111,34 @@ struct SignInModelTests {
         #expect(store.lastUsername == "admin")
     }
 
+    @Test("A link for another server is not sent, and the error says where it goes")
+    func linkForAnotherServer() async throws {
+        let server = MockServer(handler: FakeArchive.handler())
+        let store = try await signInStore(server)
+        let model = SignInModel(prefilledToken: "https://other.example.com/#token=abc", username: nil)
+        await model.submit(using: store)
+        #expect(model.error == .otherServer)
+        #expect(server.requests(to: "/auth/token").isEmpty)
+        #expect(!SessionError.otherServer.canRetry)
+        model.token = "\(server.address.baseURL.absoluteString)/#token=abc"
+        #expect(model.error == nil)
+        await model.submit(using: store)
+        #expect(server.requests(to: "/auth/token").count == 1)
+    }
+
+    @Test("A link that says https is never sent over plain http; one that says http is sent over https")
+    func linkWithTheOtherScheme() async throws {
+        let server = MockServer(handler: FakeArchive.handler())
+        for (session, link, sent) in [("http", "https", 0), ("https", "http", 1)] {
+            let store = FakeArchive.store(vault: vault)
+            try await store.connect("\(session)://\(server.host):8000")
+            let model = SignInModel(prefilledToken: "\(link)://\(server.host):8000/#token=abc", username: nil)
+            await model.submit(using: store)
+            #expect(model.error == (sent == 0 ? .otherServer : nil))
+            #expect(server.requests(to: "/auth/token").count == sent, "\(link) link, \(session) server")
+        }
+    }
+
     @Test("Wrong password: the error shows, the screen stays, and the password can be corrected")
     func wrongPassword() async throws {
         let server = MockServer { request in
@@ -128,6 +158,57 @@ struct SignInModelTests {
         #expect(store.phase == .signIn(server.address, prefilledToken: nil, reason: nil))
     }
 
+    @Test("An error goes away with another way to sign in or an edit, and stays until then")
+    func errorBelongsToWhatWasTyped() async throws {
+        let server = MockServer { request in
+            ["/api/login", "/auth/token"].contains(request.path)
+                ? .json(#"{"detail": "Invalid"}"#, status: 401)
+                : .json(#"{"authenticated": false, "auth_required": true}"#)
+        }
+        let store = try await signInStore(server)
+        let model = SignInModel(prefilledToken: nil, username: "admin")
+        model.password = "wrong"
+        model.token = "old"
+        let changes: [(SignInModel.Method, (SignInModel) -> Void)] = [
+            (.account, { $0.method = .shareLink }), (.account, { $0.username += "x" }), (.account, { $0.password += "x" }),
+            (.shareLink, { $0.method = .account }), (.shareLink, { $0.token += "x" }),
+        ]
+        for (index, (method, change)) in changes.enumerated() {
+            model.method = method
+            await model.submit(using: store)
+            #expect(model.error != nil)
+            // A field can write back the text it already has.
+            model.username = model.username
+            #expect(model.error != nil)
+            change(model)
+            #expect(model.error == nil, "change \(index) left the error")
+        }
+    }
+
+    @Test("An error about something typed before stays away, except the one about too many attempts",
+          arguments: [401, 429])
+    func lateError(status: Int) async throws {
+        let server = MockServer { request in
+            request.path == "/api/login"
+                ? .init(status: status, headers: ["Content-Type": "application/json"], body: Data(#"{"detail": "No"}"#.utf8),
+                        delay: 0.4)
+                : .json(#"{"authenticated": false, "auth_required": true}"#)
+        }
+        let store = try await signInStore(server)
+        let changes: [(SignInModel) -> Void] = [{ $0.password += "x" }, { $0.method = .shareLink }]
+        for change in changes {
+            let model = SignInModel(prefilledToken: nil, username: "admin")
+            model.password = "wrong"
+            let attempt = Task { await model.submit(using: store) }
+            for _ in 0..<200 where !store.isSigningIn { try await Task.sleep(for: .milliseconds(1)) }
+            #expect(store.isSigningIn)
+            change(model)
+            await attempt.value
+            #expect(model.error == (status == 429 ? .api(.rateLimited) : nil))
+            #expect(model.isLockedOut == (status == 429))
+        }
+    }
+
     @Test("A 429 turns the button off for the lockout, sends nothing more, then turns it back on")
     func rateLimitLockout() async throws {
         let server = MockServer { request in
@@ -142,6 +223,9 @@ struct SignInModelTests {
         #expect(model.error == .api(.rateLimited))
         #expect(model.isLockedOut)
         #expect(!model.canSubmit)
+        model.method = .account
+        model.method = .shareLink
+        #expect(model.error == .api(.rateLimited), "the button is off and nothing says why")
 
         await model.submit(using: store)
         #expect(server.requests(to: "/auth/token").count == 1)

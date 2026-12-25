@@ -28,10 +28,12 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 120
     # The test-count floor; raise it when a change adds tests. scripts/mini-test.sh reads it by name.
-    # 271 = 257 unit tests plus 14 iPhone UI tests, four of them the iPhone-only sign-in rotation tests.
+    # 406 = 389 unit tests plus 17 iPhone UI tests, four of them the iPhone-only sign-in rotation tests. The four
+    # unit tests against the demo have a floor of their own, so that others cannot make up for them.
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      MIN_TESTS_IPHONE: 271
+      MIN_TESTS_IPHONE: 406
+      MIN_TESTS_LIVE: 4
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,8 +91,10 @@ jobs:
             | tee build/build.log \
             | grep -E "error:|warning: .*\.swift|\*\* TEST BUILD"
 
+      # The unit tests that talk to the demo go first and alone. After the long thread tests the runner answered so
+      # slowly that they missed the app's own limits.
       # xcodebuild hands TEST_RUNNER_<NAME> to the test processes as <NAME>.
-      - name: Run the unit tests
+      - name: Run the live server tests
         env:
           TEST_RUNNER_TGARCHIVE_DEMO_URL: http://127.0.0.1:8000
         run: |
@@ -98,7 +102,30 @@ jobs:
           xcodebuild test-without-building \
             -project TGArchive.xcodeproj -scheme TGArchive \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -only-testing:TGArchiveTests/LiveServerTests \
+            -only-testing:TGArchiveTests/LiveMediaTests \
+            -only-testing:TGArchiveTests/LivePlaybackTests \
+            -derivedDataPath build/dd -resultBundlePath build/results-live.xcresult \
+            -parallel-testing-enabled NO \
+            | tee build/test-live.log \
+            | grep -E "error:|Test .*(passed|failed) after|\*\* TEST"
+
+      - name: Gate on the live tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/gate-test-results.sh "$MIN_TESTS_LIVE" build/results-live.xcresult
+
+      # Without the demo's address: a live test that is not left out here is skipped, and the gate fails on that.
+      - name: Run the unit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project TGArchive.xcodeproj -scheme TGArchive \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -only-testing:TGArchiveTests \
+            -skip-testing:TGArchiveTests/LiveServerTests \
+            -skip-testing:TGArchiveTests/LiveMediaTests \
+            -skip-testing:TGArchiveTests/LivePlaybackTests \
             -derivedDataPath build/dd -resultBundlePath build/results-unit.xcresult \
             -parallel-testing-enabled NO \
             | tee build/test-unit.log \
@@ -119,12 +146,12 @@ jobs:
             -derivedDataPath build/dd -resultBundlePath build/results.xcresult \
             -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
             | tee build/test.log \
-            | grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
+            | grep --line-buffered -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
 
       # Also after a failed test step, so the retried tests of a red run are listed too.
       - name: Gate on the test count
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: scripts/gate-test-results.sh "$MIN_TESTS_IPHONE" build/results-unit.xcresult build/results.xcresult
+        run: scripts/gate-test-results.sh "$MIN_TESTS_IPHONE" build/results-live.xcresult build/results-unit.xcresult build/results.xcresult
 
       - name: Check the store screenshots
         run: |
@@ -180,10 +207,10 @@ jobs:
     name: iPad
     runs-on: xcode-27
     timeout-minutes: 120
-    # 19 = 9 shared UI tests plus 10 iPad layout tests. scripts/mini-test.sh reads it by name.
+    # 24 = 12 shared UI tests plus 12 iPad layout tests. scripts/mini-test.sh reads it by name.
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      MIN_TESTS_IPAD: 19
+      MIN_TESTS_IPAD: 24
     steps:
       - *checkout
       - *toolchain
@@ -212,6 +239,9 @@ jobs:
             | grep -E "error:|warning: .*\.swift|\*\* TEST BUILD"
 
       - name: Run the UI tests on an 11-inch iPad
+        # About 35 minutes when healthy. A step that times out fails the job, so the results below are kept;
+        # a job that hits its own limit is cancelled and keeps nothing.
+        timeout-minutes: 75
         env:
           TEST_RUNNER_TGARCHIVE_DEMO_URL: http://127.0.0.1:8000
         run: |
@@ -224,7 +254,7 @@ jobs:
             -derivedDataPath build/dd -resultBundlePath build/results-ipad.xcresult \
             -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
             | tee build/test-ipad.log \
-            | grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
+            | grep --line-buffered -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
           xcrun simctl shutdown "${{ steps.sim.outputs.udid }}"
 
       - name: Gate on the iPad test count
@@ -251,7 +281,7 @@ jobs:
             -derivedDataPath build/dd -resultBundlePath build/results-ipad-screenshots.xcresult \
             -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
             | tee build/test-ipad-screenshots.log \
-            | grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
+            | grep --line-buffered -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests?|\*\* TEST"
           xcrun simctl shutdown "$udid"
 
       - name: Check the iPad store screenshots

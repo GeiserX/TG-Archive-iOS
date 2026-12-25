@@ -130,6 +130,61 @@ struct AudioPlaybackTests {
         #expect(first.id != second.id)
     }
 
+    /// Never sounds, and still says it plays when its item ends, as the system's player can.
+    private final class SilentPlayer: AVPlayer, @unchecked Sendable {
+        var plays = 0
+        var seeks: [CMTime] = []
+        override var timeControlStatus: AVPlayer.TimeControlStatus { .playing }
+        override func play() { plays += 1 }
+        override func seek(to time: CMTime) { seeks.append(time) }
+    }
+
+    @Test("A voice note that played to its end shows play and its length again, and a tap plays it from the start")
+    func playsAgain() async throws {
+        let player = SilentPlayer()
+        let playback = AudioPlayback { item in
+            player.replaceCurrentItem(with: item)
+            return player
+        }
+        let client = APIClient(server: DemoArchive.address, cookie: nil, configuration: .ephemeral)
+        let toggle = { playback.toggle(.media(ref: "bn9xLPViyAyVGYJEkdhCkg", key: "921_voice"), client: client, knownDuration: 14) }
+        toggle()
+        try await waitFor { playback.state != .loading }
+        #expect(playback.state == .playing)
+        let item = try #require(player.currentItem)
+        // Another player's end is not this one's.
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: AVPlayerItem(asset: item.asset))
+        #expect(playback.state == .playing)
+
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+        #expect(playback.state == .idle, "it still shows pause")
+        #expect(playback.elapsed == 0 && playback.progress == 0)
+        toggle()
+        #expect(playback.state == .playing)
+        #expect(player.plays == 2 && player.seeks == [.zero])
+        playback.stop()
+    }
+
+    @Test("A voice note shows its own length after it played when the archive gives none")
+    func lengthFromTheFile() async throws {
+        let player = SilentPlayer()
+        let playback = AudioPlayback { item in
+            player.replaceCurrentItem(with: item)
+            return player
+        }
+        let client = APIClient(server: DemoArchive.address, cookie: nil, configuration: .ephemeral)
+        #expect(playback.time(archived: nil) == nil)
+        #expect(playback.time(archived: 7) == "0:07")
+        playback.toggle(.media(ref: "bn9xLPViyAyVGYJEkdhCkg", key: "921_voice"), client: client, knownDuration: nil)
+        try await waitFor { playback.state != .loading }
+        #expect(playback.time(archived: nil) == "0:00", "it shows the elapsed time while it plays")
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: try #require(player.currentItem))
+        let length = try #require(playback.time(archived: nil), "no length after the end")
+        #expect(length != "0:00" && length == MediaFrame.duration(playback.duration))
+        #expect(playback.time(archived: 7) == "0:07")
+        playback.stop()
+    }
+
     private func media(_ json: String) throws -> MessageMedia {
         try ArchiveDecoder.decode(MessageMedia.self, from: Data(json.utf8))
     }
