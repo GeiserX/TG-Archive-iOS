@@ -14,8 +14,8 @@ struct SearchView: View {
                 SearchScreen(session: session)
             }
         } else {
-            NavigationStack(path: $path) {
-                SearchScreen(session: session, opened: path.count)
+            NavigationStack(path: $path.closingKeyboard) {
+                SearchScreen(session: session)
                     .chatRoutes(session: session)
             }
         }
@@ -24,18 +24,14 @@ struct SearchView: View {
 
 struct SearchScreen: View {
     let session: Session
-    /// Changes when a hit opens on an iPhone. The keyboard closes then, or it would come back over the tabs with the list.
-    /// On an iPad the row closes it.
-    let opened: Int
     @Environment(SessionStore.self) private var store: SessionStore?
     @Environment(\.knownChats) private var knownChats
     @State private var model: SearchModel
     @State private var text = ""
     @FocusState private var isTyping: Bool
 
-    init(session: Session, opened: Int = 0) {
+    init(session: Session) {
         self.session = session
-        self.opened = opened
         _model = State(initialValue: SearchModel(client: session.client))
     }
 
@@ -76,7 +72,6 @@ struct SearchScreen: View {
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text("search.prompt"))
         .searchFocused($isTyping)
-        .onChange(of: opened) { isTyping = false }
         .autocorrectionDisabled()
         .onChange(of: model.results) { _, hits in knownChats?.add(hits) }
         .errorBanner(model.indexed ? nil : String(localized: "search.notIndexed"))

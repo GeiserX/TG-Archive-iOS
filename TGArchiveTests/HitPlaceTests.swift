@@ -99,7 +99,7 @@ struct HitPlaceTests {
     private final class Watch: @MainActor CustomStringConvertible {
         private struct Numbers: Equatable {
             let thread: ObjectIdentifier
-            let offset, shown, height, view: CGFloat
+            let offset, shown, height, view, inset: CGFloat
         }
         private struct Look {
             let at: Int
@@ -146,7 +146,8 @@ struct HitPlaceTests {
             let isAnimated = scroll.layer.animationKeys()?.isEmpty == false
             let shown = isAnimated ? scroll.layer.presentation()?.bounds.minY ?? scroll.contentOffset.y : scroll.contentOffset.y
             let numbers = Numbers(thread: ObjectIdentifier(scroll), offset: scroll.contentOffset.y, shown: shown,
-                                  height: scroll.contentSize.height, view: scroll.bounds.height)
+                                  height: scroll.contentSize.height, view: scroll.bounds.height,
+                                  inset: scroll.adjustedContentInset.top)
             let isSame = looks.last?.numbers == numbers
             // The elements can follow the screen a moment later. While the thread's numbers stay, so does the screen, and
             // a later look at the same screen is the better one.
