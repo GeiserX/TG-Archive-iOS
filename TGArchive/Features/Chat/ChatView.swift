@@ -23,6 +23,8 @@ struct ChatView: View {
     @State private var pin = OlderPagePin()
     /// The thread cannot scroll up any further.
     @State private var isAtTop = false
+    /// The newest message is more than a screen below.
+    @State private var isFarFromEnd = false
     /// The user has scrolled the thread. Until then a thread opened at a search hit keeps the hit through
     /// rotations, even when the rows seen mid-turn leave it out.
     @State private var userScrolled = false
@@ -68,6 +70,11 @@ struct ChatView: View {
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, _ in pin.moved() }
                 .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y <= 1 - $0.contentInsets.top } action: { _, isAtTop in
                     self.isAtTop = isAtTop
+                }
+                .onScrollGeometryChange(for: Bool.self) {
+                    $0.contentSize.height - $0.visibleRect.maxY > $0.containerSize.height
+                } action: { _, isFar in
+                    isFarFromEnd = isFar
                 }
                 .task(id: OlderAsk(edge: olderEdge, isHeldBack: model.error != nil, isAtTop: isAtTop)) { await loadOlderAtTop() }
                 .onAppear { scroller = proxy }
@@ -350,12 +357,16 @@ struct ChatView: View {
         }
     }
 
+    /// While newer messages are not loaded, and wherever the newest is more than a screen away. It can stand on a
+    /// message, so its ground lets no words through.
     @ViewBuilder
     private var jumpButton: some View {
-        if model.window.hasNewer && model.loaded {
+        if model.loaded && (model.window.hasNewer || settled && isFarFromEnd) {
             Button {
+                // The way back to a search hit ends here: a turn of the device keeps the end.
+                userScrolled = true
                 Task {
-                    await model.jumpToLatest()
+                    if model.window.hasNewer { await model.jumpToLatest() }
                     await pinNewest()
                 }
             } label: {
@@ -363,7 +374,9 @@ struct ChatView: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(.regularMaterial, in: Capsule())
+                    .background(Color.incomingBubble, in: Capsule())
+                    .overlay { Capsule().strokeBorder(Color.bubbleMeta.opacity(0.4)) }
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .padding()
