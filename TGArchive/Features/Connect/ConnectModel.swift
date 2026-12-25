@@ -7,6 +7,7 @@ final class ConnectModel {
     var address: String
     private(set) var isConnecting = false
     private(set) var error: SessionError?
+    @ObservationIgnored private var probe: Task<Result<Void, SessionError>, Never>?
 
     init(address: String = "") {
         self.address = address
@@ -27,13 +28,26 @@ final class ConnectModel {
         isConnecting = true
         if !retrying { error = nil }
         defer { isConnecting = false }
-        do {
-            try await store.connect(address)
+        let task = Task { [address] () async -> Result<Void, SessionError> in
+            do throws(SessionError) {
+                return .success(try await store.connect(address))
+            } catch {
+                return .failure(error)
+            }
+        }
+        probe = task
+        switch await task.value {
+        case .success:
             return true
-        } catch {
-            self.error = error
+        case let .failure(error):
+            if !task.isCancelled { self.error = error }
             return false
         }
+    }
+
+    /// The user left the screen. An answer that still comes moves nothing.
+    func cancel() {
+        probe?.cancel()
     }
 
     /// What `PasteButton` hands over: the first non-empty string becomes the address and is probed at once.

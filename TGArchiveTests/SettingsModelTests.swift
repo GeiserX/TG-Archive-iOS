@@ -111,7 +111,7 @@ struct SettingsModelTests {
         #expect(logout.cookie == "viewer_auth=\(FakeArchive.cookie)")
         #expect(vault.stored == nil)
         #expect(store.phase == .signIn(server.address, prefilledToken: nil, reason: nil))
-        #expect(!store.lastSignOutWasLocalOnly)
+        #expect(store.signOutUnconfirmedAt == nil)
         #expect(!model.isSigningOut)
     }
 
@@ -167,7 +167,7 @@ struct SettingsModelTests {
         #expect(cache.cachedResponse(for: request) != nil)
         let model = SettingsModel()
 
-        let file = FileStore.shared.root.appending(path: "c1/1_document/notes.txt")
+        let file = store.files.root.appending(path: "c1/1_document/notes.txt")
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("x".utf8).write(to: file)
 

@@ -72,7 +72,7 @@ struct LiveServerTests {
 
         await store.signOut()
         #expect(store.phase == .signIn(session.stored.server, prefilledToken: nil, reason: nil))
-        #expect(!store.lastSignOutWasLocalOnly)
+        #expect(store.signOutUnconfirmedAt == nil)
         #expect(vault.stored == nil)
 
         // The server ended the session too: the old cookie no longer opens anything.

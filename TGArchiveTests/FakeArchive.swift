@@ -40,6 +40,11 @@ enum FakeArchive {
         }
     }
 
+    /// Downloaded files in a folder of their own, so that no test wipes another's.
+    static func files() -> FileStore {
+        FileStore(root: URL.temporaryDirectory.appending(path: "tgarchive-tests/\(UUID().uuidString)", directoryHint: .isDirectory))
+    }
+
     /// A store wired to the mock servers, an in-memory vault and a throwaway defaults suite, past first launch.
     @MainActor
     static func store(vault: MemoryVault, cache: URLCache = MockServer.cache()) -> SessionStore {
@@ -47,6 +52,7 @@ enum FakeArchive {
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         defaults.set(true, forKey: "installMarker")
-        return SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(), cache: cache)
+        return SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(), cache: cache,
+                            files: files())
     }
 }

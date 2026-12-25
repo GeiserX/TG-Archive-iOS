@@ -46,8 +46,13 @@ struct ConnectView: View {
             .toolbar {
                 if let onCancel {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(action: onCancel) { Text("common.cancel") }
-                            .accessibilityIdentifier("connect.cancel")
+                        Button {
+                            model.cancel()
+                            onCancel()
+                        } label: {
+                            Text("common.cancel")
+                        }
+                        .accessibilityIdentifier("connect.cancel")
                     }
                 }
             }

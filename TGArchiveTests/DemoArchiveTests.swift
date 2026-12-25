@@ -191,7 +191,7 @@ struct DemoArchiveTests {
         #expect(stats.chats == 17)
         await store.signOut()
         #expect(store.phase == .connect)
-        #expect(!store.lastSignOutWasLocalOnly)
+        #expect(store.signOutUnconfirmedAt == nil)
     }
 
     @Test("A real server is never a demo")

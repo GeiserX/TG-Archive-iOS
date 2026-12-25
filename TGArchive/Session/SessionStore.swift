@@ -93,13 +93,16 @@ final class SessionStore {
     private(set) var isSigningIn = false
     /// The launch check could not reach the server. The session is kept; the screen shows a banner.
     private(set) var connectionProblem: APIError?
-    /// The last sign-out did not reach the server, so that server session lasts until it expires.
-    private(set) var lastSignOutWasLocalOnly = false
+    /// The server that did not confirm the last sign-out. Its session may still be active there.
+    private(set) var signOutUnconfirmedAt: ServerAddress?
 
     /// The last server address, to prefill the connect screen.
     var lastServer: String? { defaults.string(forKey: Keys.lastServer) }
     /// The last account name, to prefill the sign-in screen.
     var lastUsername: String? { defaults.string(forKey: Keys.lastUsername) }
+
+    /// The downloaded files of the session.
+    @ObservationIgnored let files: FileStore
 
     @ObservationIgnored private let vault: any SessionVault
     @ObservationIgnored private let defaults: UserDefaults
@@ -128,11 +131,12 @@ final class SessionStore {
 
     init(vault: any SessionVault = KeychainStore(), defaults: UserDefaults = .standard,
          configuration: URLSessionConfiguration = .default, cache: URLCache = APIClient.sharedCache,
-         now: @escaping () -> Date = Date.init) {
+         files: FileStore = .shared, now: @escaping () -> Date = Date.init) {
         self.vault = vault
         self.defaults = defaults
         self.configuration = configuration
         self.cache = cache
+        self.files = files
         self.now = now
     }
 
@@ -143,7 +147,7 @@ final class SessionStore {
     }
 
     /// Adds a step to the local wipe that runs on sign-out and when the session ends: the media loader's
-    /// purge, the downloaded files, the player.
+    /// purge, the player.
     func addWipeStep(_ step: @escaping @MainActor () async -> Void) {
         wipeSteps.append(step)
     }
@@ -165,6 +169,10 @@ final class SessionStore {
         }
         guard let stored else {
             phase = .connect
+            // An app that was closed in the middle of a sign-out has left them. The Keychain item stays: it can be there
+            // and not readable now.
+            cache.removeAllCachedResponses()
+            files.wipe()
             return
         }
         if stored.isExpired(at: now()) {
@@ -214,7 +222,7 @@ final class SessionStore {
     // MARK: - Connect and sign in
 
     /// Probes the typed or pasted address and moves to the next step: sign-in, or the archive itself when the
-    /// server runs in anonymous mode.
+    /// server runs in anonymous mode. Cancelled, it changes nothing, however late the server answers.
     func connect(_ text: String) async throws(SessionError) {
         guard let parsed = ServerAddress.parse(text) else { throw .invalidAddress }
         let probe = makeClient(parsed.address, cookie: nil)
@@ -233,14 +241,17 @@ final class SessionStore {
         }
         if check.setupRequired == true { throw .setupRequired }
         if check.proxyAuth == true { throw .proxyAuthUnsupported }
+        await teardown?.value
+        if Task.isCancelled { throw .api(.transport(.cancelled)) }
+        // Leaving the archive for another sign-in ends the session it showed, so a relaunch never brings
+        // back a server the user moved away from.
+        await releaseCurrentSession()
+        if Task.isCancelled { throw .api(.transport(.cancelled)) }
         defaults.set(parsed.address.baseURL.absoluteString, forKey: Keys.lastServer)
         if !check.authRequired {
             await startAnonymous(at: parsed.address)
             return
         }
-        // Leaving the archive for another sign-in ends the session it showed, so a relaunch never brings
-        // back a server the user moved away from.
-        await releaseCurrentSession()
         phase = .signIn(parsed.address, prefilledToken: parsed.token, reason: nil)
     }
 
@@ -377,7 +388,7 @@ final class SessionStore {
         await stopWork()
         if stored.cookie != nil {
             let logoutClient = client ?? makeClient(stored.server, cookie: stored.cookie)
-            lastSignOutWasLocalOnly = !(await logout(using: logoutClient))
+            signOutUnconfirmedAt = await logout(using: logoutClient) ? nil : stored.server
             client = logoutClient
         }
         await wipeLocal(client: client)
@@ -386,7 +397,7 @@ final class SessionStore {
     // MARK: - Sign out and session end
 
     /// Settings' Sign out (Disconnect on an anonymous server): tells the server, then wipes everything local.
-    /// Offline is fine: the wipe runs anyway, and the server session lasts until it expires.
+    /// The wipe runs whatever the server answers. Without its word the session may last there until it expires.
     func signOut() async {
         guard case let .ready(session) = phase else { return }
         let stored = session.stored
@@ -397,7 +408,7 @@ final class SessionStore {
         let finished = Task {
             await self.stopWork()
             if stored.cookie != nil {
-                self.lastSignOutWasLocalOnly = !(await self.logout(using: session.client))
+                self.signOutUnconfirmedAt = await self.logout(using: session.client) ? nil : stored.server
             }
             await self.wipeLocal(client: session.client)
         }
@@ -424,14 +435,14 @@ final class SessionStore {
         APIClient(server: server, cookie: cookie, configuration: configuration, cache: cache)
     }
 
-    /// `POST /api/logout` with a 5 s timeout. True when the server answered at all.
+    /// `POST /api/logout` with a 5 s timeout. True only when the server says that the session is over: `success`, or a
+    /// 401 for a session that it no longer knows.
     private func logout(using client: APIClient) async -> Bool {
         do {
-            let _: (value: LoginResponse, setCookie: HTTPCookie?) = try await client.post(.logout, body: [String: String]())
-            return true
+            let answer: (value: LoginResponse, setCookie: HTTPCookie?) = try await client.post(.logout, body: [String: String]())
+            return answer.value.success == true
         } catch {
-            if case .transport = error { return false }
-            return true
+            return error == .unauthorized
         }
     }
 
@@ -450,6 +461,7 @@ final class SessionStore {
         for step in wipeSteps {
             await step()
         }
+        files.wipe()
     }
 
     private func save(_ stored: StoredSession) {

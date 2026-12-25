@@ -38,7 +38,7 @@ struct SessionStoreTests {
 
     private func store(now: Date = Date()) -> SessionStore {
         SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(), cache: cache,
-                     now: { now })
+                     files: FakeArchive.files(), now: { now })
     }
 
     private nonisolated static let cookieHeader = "viewer_auth=new-session; expires=Fri, 06 Nov 2026 14:00:00 GMT; HttpOnly; "
@@ -354,7 +354,8 @@ struct SessionStoreTests {
 
         // The marker is written once: the next launch keeps what is stored.
         try vault.save(stored(server))
-        await SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(), cache: cache)
+        await SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(), cache: cache,
+                           files: FakeArchive.files())
             .restore()
         #expect(vault.stored != nil)
     }
@@ -386,7 +387,7 @@ struct SessionStoreTests {
         #expect(vault.stored == nil)
         #expect(cache.cachedResponse(for: sample) == nil)
         #expect(wipes.count == 1)
-        #expect(!store.lastSignOutWasLocalOnly)
+        #expect(store.signOutUnconfirmedAt == nil)
     }
 
     @Test("Sign-out wipes even when the server cannot be reached")
@@ -408,7 +409,7 @@ struct SessionStoreTests {
         #expect(vault.stored == nil)
         #expect(cache.cachedResponse(for: sample) == nil)
         #expect(wipes.count == 1)
-        #expect(store.lastSignOutWasLocalOnly)
+        #expect(store.signOutUnconfirmedAt == server.address)
     }
 
     @Test("Disconnecting from an anonymous server makes no server call")

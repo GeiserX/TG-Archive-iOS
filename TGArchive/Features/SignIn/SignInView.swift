@@ -281,7 +281,7 @@ struct SignInView: View {
         case .expired: return String(localized: "signin.notice.expired")
         case .ended: return String(localized: "api.error.unauthorized")
         case nil:
-            return store.lastSignOutWasLocalOnly ? String(localized: "signin.notice.localSignOut") : nil
+            return store.signOutUnconfirmedAt == server ? String(localized: "signin.notice.localSignOut") : nil
         }
     }
 

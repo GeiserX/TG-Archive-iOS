@@ -407,7 +407,7 @@ extension MediaLoader {
         static func loader(for session: Session, in store: SessionStore) -> MediaLoader {
             let entry = entries.first { $0.store === store } ?? wire(store)
             if let loader = entry.loader, loader.client === session.client { return loader }
-            let made = MediaLoader(client: session.client) { [weak store] client in
+            let made = MediaLoader(client: session.client, files: store.files) { [weak store] client in
                 await store?.sessionEnded(client)
             }
             entry.loader = made
@@ -419,10 +419,7 @@ extension MediaLoader {
             entries.removeAll { $0.store == nil }
             entries.append(entry)
             store.addStopStep { await entry.loader?.end() }
-            store.addWipeStep {
-                entry.loader = nil
-                FileStore.shared.wipe()
-            }
+            store.addWipeStep { entry.loader = nil }
             return entry
         }
     }

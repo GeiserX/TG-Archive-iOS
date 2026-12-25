@@ -520,7 +520,7 @@ struct MediaWipeTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "installMarker")
         let store = SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(),
-                                 cache: MockServer.cache())
+                                 cache: MockServer.cache(), files: FakeArchive.files())
         await store.restore()
         let media = try #require(try ThreadFixture.decode(
             #"{"id": 1, "date": "2026-02-01T10:00:00Z", "media": {"id": "1_photo", "type": "photo", "width": 1200, "height": 600}}"#).media)
@@ -654,7 +654,7 @@ struct MediaWipeTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "installMarker")
         let store = SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(),
-                                 cache: MockServer.cache())
+                                 cache: MockServer.cache(), files: FakeArchive.files())
         await store.restore()
         guard case let .ready(session) = store.phase else {
             Issue.record("expected a ready session, got \(store.phase)")
@@ -663,7 +663,7 @@ struct MediaWipeTests {
         let loader = MediaLoader.current(for: session, in: store)
         #expect(MediaLoader.current(for: session, in: store) === loader)
 
-        let marker = FileStore.shared.root.appending(path: "ref/1_document/file.txt")
+        let marker = store.files.root.appending(path: "ref/1_document/file.txt")
         try FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("x".utf8).write(to: marker)
 
