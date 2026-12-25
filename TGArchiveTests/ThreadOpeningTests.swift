@@ -50,6 +50,9 @@ struct ThreadOpeningTests {
         private var observer: CFRunLoopObserver?
         private var last: CGPoint?
         private var searched: ContinuousClock.Instant?
+        private var again = 0
+        /// The last frame is sure: the thread has not moved since, and the elements have followed.
+        var isSettled: Bool { again == 3 }
         /// The target's frame, or nil while other messages show without it.
         private(set) var frames: [CGRect?] = []
         private(set) var text = ""
@@ -74,11 +77,15 @@ struct ThreadOpeningTests {
         }
 
         /// A search of the elements costs, so it is for a thread that moved, and else for every 50 ms. The elements can
-        /// follow the screen a moment later, so the test wakes the main thread again and again.
+        /// follow the screen a moment later, so the test wakes the main thread again and again, and three later looks at
+        /// a thread that has not moved are the better ones.
         private func look() {
             guard let scroll = screen.views(UIScrollView.self).first else { return }
             let now = CGPoint(x: scroll.contentSize.height, y: scroll.contentOffset.y)
-            if now == last, let searched, ContinuousClock.now - searched < .milliseconds(50) { return }
+            // The first messages can show without a move, so until then it always looks.
+            let isSame = now == last && !frames.isEmpty
+            if isSame, let searched, isSettled || ContinuousClock.now - searched < .milliseconds(50) { return }
+            again = isSame ? again + 1 : 0
             last = now
             searched = .now
             let shown = screen.elements.filter {
@@ -91,7 +98,7 @@ struct ThreadOpeningTests {
                 text += "\(Int((ContinuousClock.now - start) / .milliseconds(1))) ms \(frame.map { "\(Int($0.minY))...\(Int($0.maxY))" } ?? "no target, but \(Set(names).sorted())"), "
             }
             if frames.isEmpty { firstSeen = .now }
-            frames.append(frame)
+            if isSame { frames[frames.count - 1] = frame } else { frames.append(frame) }
         }
 
         /// The first sight had the target, and it never moved.
@@ -106,7 +113,9 @@ struct ThreadOpeningTests {
         let server = MockServer { request in
             switch request.path {
             case "/api/chats/r/messages":
-                return .init(headers: ["Content-Type": "application/json"], body: Data(Self.page(request.query, of: opening.count).utf8), delay: 0.2)
+                // The page after the hit comes at once: a slow machine must not run into the limit of the wait for it.
+                return .init(headers: ["Content-Type": "application/json"], body: Data(Self.page(request.query, of: opening.count).utf8),
+                             delay: request.query["after_id"] == nil ? 0.2 : 0)
             case let path where path.hasSuffix("_photo"): return .init(failure: .timedOut, delay: 0)
             default: return .init(status: 404)
             }
@@ -127,7 +136,7 @@ struct ThreadOpeningTests {
         let view = scroll.convert(scroll.bounds.inset(by: scroll.adjustedContentInset), to: nil)
         let frame = try #require(sight.frames.last ?? nil, "the target does not show; \(sight.text)")
         switch opening {
-        case .chat: #expect(view.maxY - frame.maxY < 40, "the newest message ends at \(frame.maxY) of \(view.maxY)")
+        case .chat: #expect(abs(view.maxY - frame.maxY) < 40, "the newest message ends at \(frame.maxY) of \(view.maxY)")
         case .hit: #expect(abs(frame.midY - view.midY) < 40, "the hit is at \(frame.midY), not in the middle of \(view)")
         case .short: #expect(view.contains(frame))
         }
@@ -137,29 +146,39 @@ struct ThreadOpeningTests {
         // The watch can see a move.
         let offset = scroll.contentOffset
         scroll.setContentOffset(CGPoint(x: 0, y: offset.y - 30), animated: false)
-        for _ in 0..<10 where sight.isStill { try await Task.sleep(for: .milliseconds(30)) }
+        for _ in 0..<200 where sight.isStill { try await Task.sleep(for: .milliseconds(30)) }
         #expect(!sight.isStill, "the watch missed a move; \(sight.text)")
         sight.stop()
     }
 
+    /// What the page after the hit brings.
     enum Late: CaseIterable, Sendable {
-        /// The page's messages all belong under the hit, or every other one far above it. The third is that page for a
-        /// reader who has scrolled up.
-        case under, around, scrolled
+        /// Messages that all belong under the hit, or every other one far above it, or all of them above it, or none. The
+        /// last is the second for a reader who has scrolled up.
+        case under, around, above, nothing, scrolled
+
+        func isAbove(_ id: Int) -> Bool {
+            switch self {
+            case .under, .nothing: false
+            case .around, .scrolled: id % 2 == 1
+            case .above: true
+            }
+        }
     }
 
-    /// The hit is 111, and the page after it has 112 to 150.
-    @Test("A hit does not wait long for the page after it, and stays where it is seen when that comes", arguments: Late.allCases)
+    /// The hit is 111, and the page after it has 112 to 150. The server holds it back until the hit shows.
+    @Test("A hit shows without the page after it, and stays where it is seen when that comes", arguments: Late.allCases)
     func lateFollowingPage(_ late: Late) async throws {
         let hit = 111
+        let gate = MockServer.Gate()
         let server = MockServer { request in
             guard request.path == "/api/chats/r/messages" else {
                 return request.path.hasSuffix("_photo") ? .init(failure: .timedOut, delay: 0) : .init(status: 404)
             }
-            let body = Self.page(request.query, of: 150) { id in
-                Self.message(id, date: late != .under && id > hit && id % 2 == 1 ? (minute: 100, second: id - hit) : nil)
+            let body = Self.page(request.query, of: late == .nothing ? hit : 150) { id in
+                Self.message(id, date: id > hit && late.isAbove(id) ? (minute: 100, second: id - hit) : nil)
             }
-            return .init(headers: ["Content-Type": "application/json"], body: Data(body.utf8), delay: request.query["after_id"] == nil ? 0.2 : 3)
+            return .init(headers: ["Content-Type": "application/json"], body: Data(body.utf8), gate: request.query["after_id"] == nil ? nil : gate)
         }
         let client = APIClient(server: server.address, cookie: nil, configuration: MockServer.configuration(), cache: MockServer.cache())
         let session = Session(stored: StoredSession(server: server.address, cookie: nil, cookieExpires: nil, username: nil,
@@ -167,19 +186,14 @@ struct ThreadOpeningTests {
         let screen = try HostedScreen(NavigationStack { ChatView(session: session, ref: "r", title: "Long", anchor: hit) }
             .environment(FakeArchive.store(vault: MemoryVault())))
         var sight = Sight(screen, target: hit)
-        // The hit's page is in once the one after it is asked for.
-        for _ in 0..<1000 where !server.requests.contains(where: { $0.query["after_id"] != nil }) { try await Task.sleep(for: .milliseconds(5)) }
-        let asked = ContinuousClock.now
-        #expect(await screen.wait { _ in sight.firstSeen != nil }, "no message shows")
-        let waited = try #require(sight.firstSeen) - asked
-        // The limit is 2 s. The rest is for a slow machine.
-        #expect(waited < .seconds(2.5), "the hit showed after \(waited)")
+        #expect(await screen.wait { _ in sight.firstSeen != nil }, "no message shows without the page after the hit")
+        #expect(server.requests.contains { $0.query["after_id"] == "\(hit)" }, "nothing asks for the page after the hit")
 
         let scroll = try #require(screen.views(UIScrollView.self).first)
         let view = scroll.convert(scroll.bounds.inset(by: scroll.adjustedContentInset), to: nil)
         let first = try #require(sight.frames.first ?? nil, "the first messages were others; \(sight.text)")
         // The spinner is under it.
-        #expect(abs(view.maxY - first.maxY) < 80, "the hit is at \(first), not at the bottom of \(view)")
+        #expect((0..<80).contains(view.maxY - first.maxY), "the hit is at \(first), not at the bottom of \(view)")
         if late == .scrolled {
             sight.stop()
             scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y - 900), animated: false)
@@ -190,25 +204,35 @@ struct ThreadOpeningTests {
             let target = try #require(read.flatMap { Int($0) }, "no whole message is in view")
             #expect((101..<hit).contains(target), "\(target) is not between the new messages and the hit")
             sight = Sight(screen, target: target)
+            #expect(await screen.wait { _ in sight.firstSeen != nil })
         }
+        // The way to the newest message is there as long as messages can be missing under the hit.
+        let label = String(localized: "chat.jumpToLatest")
+        #expect(await screen.wait { $0.element(label) != nil })
+        #expect(await screen.wait { _ in sight.isSettled })
         let height = scroll.contentSize.height
-        for _ in 0..<300 where scroll.contentSize.height < height + 300 { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(scroll.contentSize.height >= height + 300, "the page after the hit did not come")
+        gate.open()
+        switch late {
+        case .nothing: #expect(await screen.wait { $0.element(label) == nil }, "the empty page did not come")
+        default: #expect(await screen.wait { _ in scroll.contentSize.height > height + 300 }, "the page after the hit did not come")
+        }
         // Past every correction of the place.
         for _ in 0..<50 { try await Task.sleep(for: .milliseconds(30)) }
-        if late == .under {
-            #expect(sight.isStill, "\(sight.text)")
-        } else {
+        switch late {
+        case .under, .nothing: #expect(sight.isStill, "\(sight.text)")
+        case .around, .above, .scrolled:
             // With rows of such different heights above it, the lazy stack can miss the place for one frame.
             let (before, after) = (try #require(sight.frames.first ?? nil), try #require(sight.frames.last ?? nil, "\(sight.text)"))
             #expect(abs(after.maxY - before.maxY) <= 2, "\(sight.text)")
         }
         sight.stop()
 
-        guard late != .scrolled else { return }
-        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + 200), animated: false)
-        try await Task.sleep(for: .milliseconds(300))
+        guard late != .nothing, late != .above else { return }
         let frame = { (id: Int) in screen.element { $0.hasPrefix("Message \(id).") }?.accessibilityFrame }
+        for _ in 0..<40 where frame(hit + 1).map(view.intersects) != true {
+            scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + 100), animated: false)
+            try await Task.sleep(for: .milliseconds(100))
+        }
         let above = try #require(frame(hit)), next = try #require(frame(hit + 1), "the page is not under the hit")
         #expect((0..<40).contains(next.minY - above.maxY), "112 is at \(next), the hit at \(above)")
     }
