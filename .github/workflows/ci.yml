@@ -28,10 +28,10 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 120
     # The test-count floor; raise it when a change adds tests. scripts/mini-test.sh reads it by name.
-    # 363 = 347 unit tests plus 16 iPhone UI tests, four of them the iPhone-only sign-in rotation tests.
+    # 373 = 356 unit tests plus 17 iPhone UI tests, four of them the iPhone-only sign-in rotation tests.
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      MIN_TESTS_IPHONE: 363
+      MIN_TESTS_IPHONE: 373
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,10 +180,10 @@ jobs:
     name: iPad
     runs-on: xcode-27
     timeout-minutes: 120
-    # 22 = 11 shared UI tests plus 11 iPad layout tests. scripts/mini-test.sh reads it by name.
+    # 23 = 12 shared UI tests plus 11 iPad layout tests. scripts/mini-test.sh reads it by name.
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      MIN_TESTS_IPAD: 22
+      MIN_TESTS_IPAD: 23
     steps:
       - *checkout
       - *toolchain
