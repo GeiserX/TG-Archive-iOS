@@ -171,13 +171,17 @@ final class StoreScreenshotTests: DemoTestCase {
         let pending = window.identifier.dropFirst(prefix.count)
         if pending != "0" { return "\(pending) pictures" }
         let screen = window.frame
-        if app.activityIndicators.allElementsBoundByIndex.contains(where: { $0.exists && $0.frame.intersects(screen) }) {
+        // In one step: what goes away between a look for it and a question about it fails the test.
+        func frames(_ query: XCUIElementQuery) -> [CGRect] {
+            query.allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }
+        }
+        if frames(app.activityIndicators).contains(where: { $0.intersects(screen) }) {
             return "a page"
         }
         // Only the live location has a map from Apple in the demo, and SwiftUI does not say when it is drawn. The empty grid
         // has 22 colours, as has a map without its names and places, and a complete one has 36 or more.
-        for card in elements(containing: "Last position").allElementsBoundByIndex where card.exists && card.frame.height > 100 {
-            var map = card.frame
+        for card in frames(elements(containing: "Last position")) where card.height > 100 {
+            var map = card
             map.size.height = 140
             if map.intersects(screen), colours(at: map) < 30 { return "a map" }
         }
