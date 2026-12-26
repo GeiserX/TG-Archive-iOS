@@ -124,6 +124,8 @@ final class SessionStore {
         static let lastServer = "lastServer"
         static let lastUsername = "lastUsername"
         static let installMarker = "installMarker"
+        /// The Keychain can still hold a session that is over. Set until its deletion has worked.
+        static let cleanupPending = "cleanupPending"
     }
 
     private enum Credential {
@@ -160,7 +162,18 @@ final class SessionStore {
     /// server sessions.
     func restore() async {
         if !defaults.bool(forKey: Keys.installMarker) {
-            await cleanUpAfterReinstall()
+            guard await cleanUpAfterReinstall() else {
+                phase = .connect
+                return
+            }
+        }
+        if defaults.bool(forKey: Keys.cleanupPending) {
+            // What is stored belongs to a login that is over, whether or not it can be deleted now.
+            deleteStored()
+            cache.removeAllCachedResponses()
+            files.wipe()
+            phase = .connect
+            return
         }
         let stored: StoredSession?
         do {
@@ -189,15 +202,22 @@ final class SessionStore {
     }
 
     /// The Keychain outlives the app, so the first launch of a new install releases any session a previous
-    /// install left behind.
-    private func cleanUpAfterReinstall() async {
-        if let leftover = try? vault.load(), leftover.cookie != nil {
-            let client = makeClient(leftover.server, cookie: leftover.cookie)
-            _ = await logout(using: client)
-            client.urlSession.invalidateAndCancel()
+    /// install left behind. False when the Keychain does not let it: then nothing may be restored, and the next launch
+    /// tries again.
+    private func cleanUpAfterReinstall() async -> Bool {
+        do {
+            if let leftover = try vault.load(), leftover.cookie != nil {
+                let client = makeClient(leftover.server, cookie: leftover.cookie)
+                _ = await logout(using: client)
+                client.urlSession.invalidateAndCancel()
+            }
+            try vault.delete()
+        } catch {
+            Self.log.error("cleanup after a reinstall failed: \(String(describing: error), privacy: .public)")
+            return false
         }
-        try? vault.delete()
         defaults.set(true, forKey: Keys.installMarker)
+        return true
     }
 
     /// The user closed the launch check's banner.
@@ -472,14 +492,23 @@ final class SessionStore {
     private func save(_ stored: StoredSession) {
         do {
             try vault.save(stored)
+            // It took the place of whatever was there.
+            defaults.removeObject(forKey: Keys.cleanupPending)
+            defaults.set(true, forKey: Keys.installMarker)
         } catch {
+            // What is there now, if anything, is not this session.
+            defaults.set(true, forKey: Keys.cleanupPending)
             Self.log.error("keychain write failed: \(String(describing: error), privacy: .public)")
         }
     }
 
+    /// The mark comes first and goes last: when the deletion fails, or the app is closed before it, no launch brings the
+    /// session back.
     private func deleteStored() {
+        defaults.set(true, forKey: Keys.cleanupPending)
         do {
             try vault.delete()
+            defaults.removeObject(forKey: Keys.cleanupPending)
         } catch {
             Self.log.error("keychain delete failed: \(String(describing: error), privacy: .public)")
         }

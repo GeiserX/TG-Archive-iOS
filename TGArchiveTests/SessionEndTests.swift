@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import Synchronization
 import Testing
 @testable import TGArchive
 
@@ -152,6 +153,73 @@ struct SessionEndTests {
         await store.restore()
         #expect(!FileManager.default.fileExists(atPath: file))
         #expect(cache.cachedResponse(for: URLRequest(url: url)) == nil)
+    }
+
+    /// A Keychain that refuses for a time.
+    private final class MoodyVault: SessionVault {
+        let slot: MemoryVault
+        let refuses = Mutex((load: false, delete: false))
+        init(_ session: StoredSession) { slot = MemoryVault(session) }
+        struct Refused: Error {}
+        func load() throws -> StoredSession? { if refuses.withLock({ $0.load }) { throw Refused() }; return try slot.load() }
+        func save(_ session: StoredSession) throws { try slot.save(session) }
+        func delete() throws { if refuses.withLock({ $0.delete }) { throw Refused() }; try slot.delete() }
+    }
+
+    private func launch(_ vault: MoodyVault, _ defaults: UserDefaults) async -> SessionStore {
+        let store = SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(),
+                                 cache: MockServer.cache(), files: FakeArchive.files())
+        await store.restore()
+        return store
+    }
+
+    private func moody(_ server: MockServer, isInstalled: Bool) -> (MoodyVault, UserDefaults) {
+        let defaults = UserDefaults(suiteName: "tgarchive.tests.\(UUID().uuidString)")!
+        if isInstalled { defaults.set(true, forKey: "installMarker") }
+        return (MoodyVault(StoredSession(server: server.address, cookie: "c", cookieExpires: nil, username: "family",
+                                         role: .viewer, noDownload: false)), defaults)
+    }
+
+    @Test("A login that the Keychain did not delete at the end of its session never comes back", arguments: [true, false])
+    func undeleted(signsOut: Bool) async throws {
+        let archive = FakeArchive.handler()
+        let server = MockServer { $0.path == "/api/logout" || $0.cookie == "viewer_auth=\(FakeArchive.cookie)" || $0.cookie == nil
+            ? archive($0) : Self.check }
+        let (vault, defaults) = moody(server, isInstalled: true)
+        let first = await launch(vault, defaults)
+        guard case .ready = first.phase else { Issue.record("no session"); return }
+        vault.refuses.withLock { $0.delete = true }
+        if signsOut { await first.signOut() } else { await first.sessionEnded() }
+        #expect(vault.slot.stored != nil)
+        let asked = server.requests.count
+
+        // Still refused, and then not any more.
+        #expect(await launch(vault, defaults).phase == .connect)
+        #expect(vault.slot.stored != nil)
+        vault.refuses.withLock { $0.delete = false }
+        #expect(await launch(vault, defaults).phase == .connect)
+        #expect(vault.slot.stored == nil)
+        #expect(server.requests.count == asked, "the old login was used again")
+
+        // A new login is not taken for the old one.
+        let next = await launch(vault, defaults)
+        try await next.connect(server.address.baseURL.absoluteString)
+        try await next.signIn(username: "admin", password: "x")
+        guard case .ready = await launch(vault, defaults).phase else { Issue.record("the new login is lost"); return }
+    }
+
+    @Test("A login of a previous install never comes back when the Keychain refuses at the first start", arguments: [true, false])
+    func reinstalled(refusesToLoad: Bool) async throws {
+        let server = MockServer { $0.path == "/api/logout" ? .json(#"{"success": true}"#) : Self.check }
+        let (vault, defaults) = moody(server, isInstalled: false)
+        vault.refuses.withLock { $0 = (refusesToLoad, !refusesToLoad) }
+        for _ in 0..<2 { #expect(await launch(vault, defaults).phase == .connect) }
+        #expect(vault.slot.stored != nil, "it is gone, and the server was not told")
+        vault.refuses.withLock { $0 = (false, false) }
+        #expect(await launch(vault, defaults).phase == .connect)
+        #expect(vault.slot.stored == nil)
+        #expect(server.requests(to: "/api/logout").last?.cookie == "viewer_auth=c")
+        #expect(server.requests(to: "/api/auth/check").isEmpty)
     }
 
     /// A Keychain that cannot be read now.
