@@ -21,29 +21,40 @@ struct ThreadGapTests {
         "[" + ids.map { #"{"id": \#($0), "date": "\#(date)", "text": "Message \#($0)"}"# }.joined(separator: ",") + "]"
     }
 
-    /// Four messages that do not decode: none has a date.
-    private nonisolated static let unreadable = MockServer.Response.json(rows(1...4, date: "?"))
+    enum Page: CaseIterable { case first, hit, older, newer }
 
-    @Test("A short page of which nothing can be read is an error with Retry, not an empty chat or the start of one", arguments: [true, false])
-    func unreadable(isFirst: Bool) async {
+    @Test("A page of which nothing can be read is an error with Retry, not an empty chat, a hit that is gone, or an end",
+          arguments: Page.allCases, [1, 49])
+    func unreadable(_ page: Page, count: Int) async {
+        // Messages 101 to 150 are there. The page in question holds others, and at first none has a date.
+        let ids: ClosedRange<Int> = page == .newer ? 151...(150 + count) : (101 - count)...100
+        let isReadable = Mutex(false)
         let server = MockServer { request in
             guard request.path == "/api/chats/r/messages" else { return .init(status: 404) }
-            return request.query["before_id"] == nil && !isFirst ? .json(Self.rows((5...54).reversed())) : Self.unreadable
+            let asks: Page = request.query["after_id"] != nil ? .newer : request.query["before_id"] == nil ? .first
+                : page == .hit ? .hit : page == .newer ? .first : .older
+            guard asks == page else { return .json(Self.rows((101...150).reversed())) }
+            return .json(Self.rows(ids.reversed(), date: isReadable.withLock { $0 } ? "2026-10-01T10:00:00Z" : "?"))
         }
-        let model = model(server)
+        let model = model(server, anchor: page == .hit ? 100 : page == .newer ? 150 : nil)
         await model.open()
-        if !isFirst { await model.loadOlder() }
+        if page == .older { await model.loadOlder() }
+        if page == .newer { await model.loadNewer() }
         guard case .decoding = model.error else {
             Issue.record("no error: \(String(describing: model.error))")
             return
         }
-        #expect(model.error?.canRetry == true)
-        #expect(model.loaded != isFirst && model.window.hasOlder != isFirst)
+        #expect(model.error?.canRetry == true && !model.missedAnchor)
+        let isOpen = page == .older || page == .newer
+        #expect(model.loaded == isOpen && model.window.messages.count == (isOpen ? 50 : 0))
+        let asked = server.requests(to: "/api/chats/r/messages")
+        #expect(asked.count == (isOpen ? 2 : 1), "it went on to another page")
 
-        server.respond { $0.path == "/api/chats/r/messages" ? .json(Self.rows((1...4).reversed())) : .init(status: 404) }
+        isReadable.withLock { $0 = true }
         await model.retry()
-        #expect(model.error == nil)
-        #expect(model.window.messages.count == (isFirst ? 4 : 54))
+        #expect(server.requests(to: "/api/chats/r/messages").last?.query == asked.last?.query, "Retry asks elsewhere")
+        #expect(model.error == nil && !model.missedAnchor)
+        #expect(model.window.messages.count == (isOpen ? 50 + count : count))
     }
 
     @Test("A chat that is really empty is no error")
@@ -59,6 +70,23 @@ struct ThreadGapTests {
         let model = model(server)
         await model.open()
         #expect(recorder.clients.count == 1 && recorder.clients.first === model.client)
+        #expect(!model.loaded && model.window.messages.isEmpty, "the page went in after the session had ended")
+    }
+
+    @Test("A 401 on what the chat list loads beside its page ends the session once, and no page goes in",
+          arguments: ["/api/archived/count", "/api/folders"])
+    func listDetailsUnauthorized(path: String) async {
+        let server = MockServer { request in
+            if request.path == path { return .init(status: 401) }
+            return request.path == "/api/chats"
+                ? .json(#"{"chats": [{"ref": "a", "type": "private", "is_forum": 0}], "has_more": false}"#)
+                : .json(#"{"count": 0, "folders": []}"#)
+        }
+        let list = ChatListModel(client: client(server))
+        list.sessionEnded = { [recorder] in recorder.record($0) }
+        await list.open(.init())
+        #expect(recorder.clients.count == 1)
+        #expect(list.chats.isEmpty, "the page went in after the session had ended")
     }
 
     @Test("Retry after a failed pull to refresh asks for the first page, and after a failed next page for that one", arguments: [true, false])
@@ -90,10 +118,7 @@ struct ThreadGapTests {
             if request.query["after_id"] != nil { return .json("[]") }
             return .json(Self.rows((1...20).reversed().filter { !isGone || $0 != 20 }))
         }
-        let session = Session(stored: StoredSession(server: server.address, cookie: nil, cookieExpires: nil, username: nil,
-                                                    role: .anonymous, noDownload: false), client: client(server))
-        let screen = try HostedScreen(NavigationStack { ChatView(session: session, ref: "r", title: "Chat", anchor: 20) }
-            .environment(FakeArchive.store(vault: MemoryVault())))
+        let screen = try chat(server, anchor: 20)
         let notice = String(localized: "chat.hit.gone")
         #expect(await screen.wait { $0.element { $0.contains("Message 19") } != nil })
         guard isGone else {
@@ -106,13 +131,68 @@ struct ThreadGapTests {
         #expect(await screen.wait { $0.element { $0.contains(notice) } == nil })
     }
 
-    @Test("The notice about a hit that is gone leaves with the jump to the newest message")
-    func jumpForgets() async {
-        let model = model(MockServer { $0.path == "/api/chats/r/messages" ? .json(Self.rows((1...3).reversed())) : .init(status: 404) }, anchor: 9)
-        await model.open()
-        #expect(model.missedAnchor)
-        model.forgetMissedAnchor()
-        await model.jumpToLatest()
-        #expect(!model.missedAnchor)
+    @Test("A hit that is gone from an empty chat says so too")
+    func goneFromAnEmptyChat() async throws {
+        let server = MockServer { $0.path == "/api/chats/r/messages" ? .json("[]") : .init(status: 404) }
+        let screen = try chat(server, anchor: 20)
+        #expect(await screen.wait { $0.element { $0.contains(String(localized: "chat.hit.gone")) } != nil })
+    }
+
+    @Test("The notice leaves when a jump to the newest message has worked, not when one failed, and when the hit appears")
+    func noticeEnds() async {
+        let isDown = Mutex(true)
+        let server = MockServer { request in
+            guard request.path == "/api/chats/r/messages" else { return .init(status: 404) }
+            if request.query["after_id"] != nil { return .json(Self.rows([9, 10])) }
+            if request.query["before_id"] != nil { return .json(Self.rows([8, 7])) }
+            return isDown.withLock { $0 } ? .init(status: 502) : .json(Self.rows([12, 11]))
+        }
+        let jumps = model(server, anchor: 9), pages = model(server, anchor: 9)
+        await jumps.open()
+        #expect(jumps.missedAnchor)
+        await jumps.jumpToLatest()
+        #expect(jumps.jumpFailed && jumps.missedAnchor)
+        isDown.withLock { $0 = false }
+        await jumps.jumpToLatest()
+        #expect(!jumps.missedAnchor)
+
+        await pages.open()
+        #expect(pages.missedAnchor)
+        await pages.loadNewer()
+        #expect(pages.window.messages.contains { $0.id == 9 } && !pages.missedAnchor)
+    }
+
+    @Test("Jump to Latest keeps the notice until the newest message is there")
+    func jumpButton() async throws {
+        let gate = MockServer.Gate()
+        let server = MockServer { request in
+            guard request.path == "/api/chats/r/messages" else { return .init(status: 404) }
+            func page(_ ids: ClosedRange<Int>, waits: Bool = false) -> MockServer.Response {
+                var answer = MockServer.Response.json(Self.rows(ids.reversed()))
+                if waits { answer.gate = gate }
+                return answer
+            }
+            if let after = request.query["after_id"] { return after == "99" ? page(101...150) : page(151...200, waits: true) }
+            return request.query["before_id"] != nil ? page(50...99) : page(251...300, waits: true)
+        }
+        let screen = try chat(server, anchor: 100)
+        let notice = { screen.element { $0.contains(String(localized: "chat.hit.gone")) } }
+        let jump = String(localized: "chat.jumpToLatest")
+        #expect(await screen.wait { $0.element(jump) != nil && notice() != nil })
+        #expect(try #require(screen.element(jump)).accessibilityActivate())
+        #expect(await screen.wait { _ in server.requests.contains {
+            $0.path == "/api/chats/r/messages" && $0.query["after_id"] == nil && $0.query["before_id"] == nil } })
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(notice() != nil, "it left before the jump had worked")
+        gate.open()
+        #expect(await screen.wait { $0.element { $0.contains("Message 300") } != nil })
+        #expect(await screen.wait { _ in notice() == nil }, "it stays at the newest message")
+    }
+
+    private func chat(_ server: MockServer, anchor: Int) throws -> HostedScreen {
+        let session = Session(stored: StoredSession(server: server.address, cookie: nil, cookieExpires: nil, username: nil,
+                                                    role: .anonymous, noDownload: false), client: client(server))
+        return try HostedScreen(NavigationStack { ChatView(session: session, ref: "r", title: "Chat", anchor: anchor) }
+            .environment(FakeArchive.store(vault: MemoryVault())))
     }
 }

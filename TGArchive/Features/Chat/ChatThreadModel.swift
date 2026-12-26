@@ -26,7 +26,7 @@ final class ChatThreadModel {
     private(set) var error: APIError?
     /// The server answered 404: the chat is unknown or no longer visible to this login.
     private(set) var isUnavailable = false
-    /// The message to open at is gone, so the thread opened at another one.
+    /// The message to open at did not come, so the thread opened without it.
     private(set) var missedAnchor = false
 
     @ObservationIgnored let client: APIClient
@@ -111,7 +111,7 @@ final class ChatThreadModel {
         await load(failed, when: ready)
     }
 
-    /// The reader closed the notice about the missing message, or left the place.
+    /// The reader closed the notice about the missing message, or went to the newest one.
     func forgetMissedAnchor() { missedAnchor = false }
 
     // MARK: - Loading
@@ -146,14 +146,13 @@ final class ChatThreadModel {
                     page = try await client.get(endpoint(cursor))
                     try check(page, goesOn: !page.messages.isEmpty)
                 }
-                try checkIsReadable(page)
                 let row = await info
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !hasEnded else { return }
                 if let row { chat = row }
                 window = cursor == .newest
                     ? MessageWindow(newest: page.messages, full: isFull(page))
                     : MessageWindow(anchored: page.messages)
-                if !newest, !loaded, let anchor { missedAnchor = !page.messages.contains { $0.id == anchor } }
+                if newest { missedAnchor = false } else if !loaded, let anchor { missedAnchor = !holds(anchor) }
                 loaded = true
             case .older:
                 guard let cursor = window.olderCursor else { return }
@@ -161,10 +160,10 @@ final class ChatThreadModel {
                 var next = window
                 next.addOlder(page.messages, full: isFull(page))
                 try check(page, goesOn: next.olderCursor != cursor)
-                try checkIsReadable(page)
                 await ready()
                 guard !Task.isCancelled else { return }
                 window = next
+                if let anchor, holds(anchor) { missedAnchor = false }
             case .newer:
                 guard let cursor = window.newerCursor else { return }
                 let page: MessagePage = try await client.get(endpoint(cursor))
@@ -182,6 +181,7 @@ final class ChatThreadModel {
                     return
                 }
                 window = next
+                if let anchor, holds(anchor) { missedAnchor = false }
             }
             error = nil
             failed = nil
@@ -225,20 +225,19 @@ final class ChatThreadModel {
         await sessionEnded(client)
     }
 
+    private func holds(_ id: Int) -> Bool { window.messages.contains { $0.id == id } }
+
     /// A page as long as asked may have more behind it. Messages that did not decode still count.
     private func isFull(_ page: MessagePage) -> Bool {
         page.messages.count + page.dropped >= Self.pageSize
     }
 
-    /// A full page says that more is behind it. When it does not move the cursor, as when none of its messages decodes,
-    /// the same page would come again and hide the rest without a word, so it is an error with Retry.
+    /// A page of which nothing decodes would pass for an empty chat, for a hit that is gone, or for the end of the history
+    /// on its side. A full page says that more is behind it: when it does not move the cursor, the same page would come
+    /// again. Either would hide messages without a word, so it is an error with Retry.
     private func check(_ page: MessagePage, goesOn: Bool) throws(APIError) {
-        if isFull(page), !goesOn { throw .decoding("a full page of messages, \(page.dropped) dropped, moves no cursor") }
-    }
-
-    /// A page of which nothing decodes would pass for an empty chat, or for the start of its history.
-    private func checkIsReadable(_ page: MessagePage) throws(APIError) {
         if page.messages.isEmpty, page.dropped > 0 { throw .decoding("a page with \(page.dropped) messages, all dropped") }
+        if isFull(page), !goesOn { throw .decoding("a full page of messages, \(page.dropped) dropped, moves no cursor") }
     }
 
     private func endpoint(_ cursor: MessageCursor) -> Endpoint {

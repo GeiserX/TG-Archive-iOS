@@ -437,12 +437,12 @@ struct ChatView: View {
     private func jumpToLatest() {
         jump?.cancel()
         pin.held = nil
-        model.forgetMissedAnchor()
         jump = Task {
             if model.window.hasNewer { await model.jumpToLatest() }
             if !Task.isCancelled, !model.window.hasNewer {
                 // The way back to a search hit ends here: a turn of the device keeps the end.
                 userScrolled = true
+                model.forgetMissedAnchor()
                 await pinNewest()
             }
             // A second tap has put its own here.
