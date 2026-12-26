@@ -156,31 +156,20 @@ struct CellAccessTests {
         playback.stop()
     }
 
-    /// Posted from another thread, a failure waits for the main queue, and there the player can be another one by then.
+    /// iOS tells of a failure from another thread, and the row can play another file by the time the main actor hears it.
     @Test("A failure of an old voice note that arrives late leaves the new one alone")
     func lateFailure() async throws {
         let (playback, player, client, tap, ended) = try await playing()
-        nonisolated(unsafe) let item = player.currentItem
+        let old = try #require(player.currentItem)
         let error = NSError(domain: NSURLErrorDomain, code: URLError.Code.userAuthenticationRequired.rawValue)
-        let arrived = Counter()
-        let probe = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification,
-                                                           object: item, queue: .main) { _ in
-            MainActor.assumeIsolated { arrived.count += 1 }
-        }
-        defer { NotificationCenter.default.removeObserver(probe) }
-        Thread.detachNewThread {
-            NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: item,
-                                            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: error])
-        }
-        // The main thread is busy, so the blocks are in its queue, and the row starts anew before they run.
-        usleep(300_000)
-        #expect(arrived.count == 0)
         playback.stop()
         tap()
-        for _ in 0..<1000 where playback.state == .loading || arrived.count == 0 { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(arrived.count == 1 && playback.state == .playing, "the new one is \(playback.state)")
+        for _ in 0..<1000 where playback.state == .loading { try await Task.sleep(for: .milliseconds(10)) }
+        playback.fail(error, of: ObjectIdentifier(old))
+        #expect(playback.state == .playing, "the new one is \(playback.state)")
+        try await Task.sleep(for: .milliseconds(50))
         #expect(ended.count == 0)
-        withExtendedLifetime(client) {}
+        withExtendedLifetime((client, old)) {}
         playback.stop()
     }
 

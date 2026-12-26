@@ -159,14 +159,12 @@ final class AudioPlayback {
                                                               object: item, queue: .main) { [weak self] note in
             let failed = (note.object as AnyObject?).map { ObjectIdentifier($0) }
             let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? any Error
-            MainActor.assumeIsolated { if let self, self.plays(failed) { self.fail(error) } }
+            MainActor.assumeIsolated { self?.fail(error, of: failed) }
         }
         statusObserver = item.observe(\.status, options: .initial) { [weak self] item, _ in
             guard item.status == .failed else { return }
             let failed = ObjectIdentifier(item), error = item.error
-            Task { @MainActor in
-                if let self, self.plays(failed) { self.fail(error) }
-            }
+            Task { @MainActor in self?.fail(error, of: failed) }
         }
         // iOS pauses the player for a phone call, or when the headphones go. While it only waits for data it is not paused.
         pauseObserver = player.observe(\.timeControlStatus) { [weak self] player, _ in
@@ -209,7 +207,8 @@ final class AudioPlayback {
         player?.currentItem.map { ObjectIdentifier($0) } == item && item != nil
     }
 
-    private func fail(_ error: (any Error)?) {
+    func fail(_ error: (any Error)?, of item: ObjectIdentifier?) {
+        guard plays(item) else { return }
         stop()
         state = .failed
         guard let error, PlayerFactory.readiness(for: error) == .unauthorized else { return }
