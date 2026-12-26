@@ -243,6 +243,9 @@ struct ChatView: View {
            !userScrolled || visibleIDs.isEmpty || visibleIDs.contains(row) {
             return anchor
         }
+        // At the newest message, where a chat opens, the thread stays there. The visible rows can still be those of the
+        // lazy stack's first guess then, and SwiftUI reports no others before a scroll.
+        if !model.window.hasNewer, pin.look.isAtNewest, let newest = model.window.messages.last?.id { return newest }
         return visibleIDs.isEmpty ? nil : visibleIDs[visibleIDs.count / 2]
     }
 
@@ -325,7 +328,12 @@ struct ChatView: View {
     /// middle, so its photos show above it.
     private func place(_ id: Int) async {
         for pass in 0..<8 where jump == nil {
-            scroll(to: id, pass: pass)
+            // The middle is out of the newest message's reach, and asking for it can leave a gap under it.
+            if !model.window.hasNewer, id == model.window.messages.last?.id {
+                scroller?.scrollTo(rowID(of: id) ?? id, anchor: .bottom)
+            } else {
+                scroll(to: id, pass: pass)
+            }
             try? await Task.sleep(for: .milliseconds(150))
             if Task.isCancelled { return }
         }
@@ -667,6 +675,8 @@ final class OlderPagePin {
         /// It can scroll no further up, or down, or is past that already. A thread shorter than the screen can do neither.
         var isAtTop = false
         var isAtEnd = false
+        /// The last message rests at the bottom, with or without the thread's padding of 8 points under it.
+        var isAtNewest = false
     }
 
     var look = Look()
@@ -734,7 +744,8 @@ private extension OlderPagePin.Look {
         let top = -geometry.contentInsets.top
         let end = max(top, top + geometry.contentSize.height - geometry.containerSize.height)
         self.init(placement: placement, offset: geometry.contentOffset.y,
-                  isAtTop: geometry.contentOffset.y < top + 1, isAtEnd: geometry.contentOffset.y > end - 1)
+                  isAtTop: geometry.contentOffset.y < top + 1, isAtEnd: geometry.contentOffset.y > end - 1,
+                  isAtNewest: geometry.contentOffset.y > end - 9)
     }
 }
 

@@ -336,7 +336,8 @@ class DemoTestCase: XCTestCase {
 
     /// The first element of `query` that is on screen.
     func firstHittable(_ query: XCUIElementQuery) -> XCUIElement? {
-        query.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+        // XCTest can fail the test on a question about an element far off the screen.
+        query.allElementsBoundByIndex.first { $0.exists && app.frame.intersects($0.frame) && $0.isHittable }
     }
 }
 
