@@ -247,6 +247,63 @@ struct ServerPauseTests {
         if case .ready = store.phase { #expect(asker == .launch) }
     }
 
+    private nonisolated static let pause = MockServer.Response(status: 503, headers: ["Retry-After": "60"])
+
+    /// The launch check of the old session is under way when the user signs out and in again.
+    @Test("A sign-in that waited for the old session looks at the pauses again before it sends the login")
+    func queuedSignIn() async throws {
+        let check = MockServer.Gate(), logout = MockServer.Gate()
+        let archive = FakeArchive.handler()
+        let server = MockServer { request in
+            var answer = request.path == "/api/auth/check" ? Self.pause : archive(request)
+            answer.gate = ["/api/auth/check": check, "/api/logout": logout][request.path]
+            return answer
+        }
+        let store = FakeArchive.store(vault: MemoryVault(StoredSession(
+            server: server.address, cookie: "c", cookieExpires: nil, username: "family", role: .viewer, noDownload: false)))
+        let launch = Task { await store.restore() }
+        try await waitFor { server.requests(to: "/api/auth/check").count == 1 }
+        let leaving = Task { await store.signOut() }
+        try await waitFor { server.requests(to: "/api/logout").count == 1 }
+        let signIn = Task { try await store.signIn(username: "admin", password: "x") }
+        try await waitFor { store.isSigningIn }
+        check.open()
+        await launch.value
+        #expect(store.connectionProblem?.retryAt != nil)
+        logout.open()
+        await leaving.value
+        await #expect(throws: SessionError.self) { try await signIn.value }
+        #expect(server.requests(to: "/api/login").isEmpty)
+        #expect(server.requests(to: "/api/auth/check").count == 1)
+        #expect(!store.isSigningIn)
+    }
+
+    @Test("A pause of the login check that comes while the login is sent holds the check back, and the new session is given up")
+    func pauseDuringTheLogin() async throws {
+        let login = MockServer.Gate(), isBusy = Mutex(false)
+        let archive = FakeArchive.handler()
+        let server = MockServer { request in
+            if request.path == "/api/auth/check", isBusy.withLock({ $0 }) { return Self.pause }
+            var answer = archive(request)
+            if request.path == "/api/login" { answer.gate = login }
+            return answer
+        }
+        let vault = MemoryVault()
+        let store = FakeArchive.store(vault: vault)
+        let address = server.address.baseURL.absoluteString
+        try await store.connect(address)
+        let signIn = Task { try await store.signIn(username: "admin", password: "x") }
+        try await waitFor { server.requests(to: "/api/login").count == 1 }
+        isBusy.withLock { $0 = true }
+        await #expect(throws: SessionError.self) { try await store.connect(address) }
+        let checks = server.requests(to: "/api/auth/check").count
+        login.open()
+        await #expect(throws: SessionError.self) { try await signIn.value }
+        #expect(server.requests(to: "/api/auth/check").count == checks, "it asked during the pause")
+        #expect(server.requests(to: "/api/logout").last?.cookie == "viewer_auth=\(FakeArchive.cookie)")
+        #expect(vault.stored == nil)
+    }
+
     @Test("Continue, Return, paste and a new form wait for the server that asked, and another server stays free")
     func connect() async throws {
         let busy = MockServer { _ in .init(status: 503, headers: ["Retry-After": "2"]) }

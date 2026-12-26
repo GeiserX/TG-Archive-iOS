@@ -323,6 +323,8 @@ final class SessionStore {
 
         // A sign-in never strands a server session: release the one this install holds first.
         await releaseCurrentSession()
+        // The server can have asked for a pause meanwhile.
+        if let hold = signInHolds.error(for: server) ?? checkHolds.error(for: server) { throw .api(hold) }
 
         let client = makeClient(server, cookie: nil)
         defer { client.urlSession.finishTasksAndInvalidate() }
@@ -355,12 +357,15 @@ final class SessionStore {
 
         let signedIn = makeClient(server, cookie: cookie.value)
         let check: AuthCheck
-        do {
+        do throws(APIError) {
+            if let hold = checkHolds.error(for: server) { throw hold }
             check = try await signedIn.get(.authCheck)
         } catch {
+            // Known before the sign-out, which can take a while.
+            let error = checkHolds.add(error, for: server)
             _ = await logout(using: signedIn)
             signedIn.urlSession.invalidateAndCancel()
-            throw .api(checkHolds.add(error, for: server))
+            throw .api(error)
         }
         guard check.authenticated else {
             signedIn.urlSession.invalidateAndCancel()
