@@ -86,8 +86,9 @@ struct LocationCell: View {
                 switch failure {
                 case nil:
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .heldBack where content.hasPoint:
-                    // Apple's map would take the data that Low Data Mode saves here.
+                case .some(let failure) where content.hasPoint && (failure == .heldBack || failure.isPause):
+                    // Apple's map would take the data that Low Data Mode saves here. During a pause that the server asked
+                    // for nothing is sent, so the app cannot tell whether that mode is on.
                     Rectangle().fill(.quaternary.opacity(0.6)).overlay { MapPin() }
                 default:
                     map

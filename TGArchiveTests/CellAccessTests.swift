@@ -88,6 +88,24 @@ struct CellAccessTests {
         #expect(screen.element("picture") != nil && screen.element("held back") == nil)
     }
 
+    @Test("During a pause that the server asked for, a map picture gives a plain pin, not Apple's map")
+    func mapDuringAPause() async throws {
+        guard case let .location(content) = MessageContent(try ThreadFixture.message(914, in: "messages-juniper-vale")) else {
+            Issue.record("not a location")
+            return
+        }
+        let server = MockServer { $0.path.contains("/media/") ? .init(status: 503, headers: ["Retry-After": "60"]) : .init(status: 404) }
+        let store = try await signedIn(server)
+        guard case let .ready(session) = store.phase else { Issue.record("no session"); return }
+        // Another file got it, so the picture is not even asked for.
+        _ = try? await session.client.data(for: .media(ref: "r", key: "1_document", version: nil))
+        let asked = server.requests.count
+        let screen = try HostedScreen(LocationCell(content: content, context: context, footer: nil).environment(store))
+        #expect(try await shows(screen) { $0.r > 0.8 && $0.g < 0.4 && $0.b < 0.4 }, "no pin")
+        #expect(screen.views(MKMapView.self).isEmpty)
+        #expect(server.requests.count == asked)
+    }
+
     @Test("An archived map picture is not loaded in Low Data Mode, and Apple's map does not take its place", arguments: [true, false])
     func map(isLowDataMode: Bool) async throws {
         guard case let .location(content) = MessageContent(try ThreadFixture.message(914, in: "messages-juniper-vale")) else {

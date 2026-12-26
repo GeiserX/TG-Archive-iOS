@@ -163,11 +163,16 @@ struct MediaLoaderTests {
         await #expect(throws: MediaFailure.heldBack) { try await shownSides() }
     }
 
-    @Test("An error whose body is announced over the limit is still that error", arguments: [401, 503])
-    func announcedError(status: Int) async {
-        server.respond { $0.path.contains("/thumb") ? .init(status: 404)
-            : .init(status: status, headers: ["Content-Length": "\(MediaLoader.largestOriginal + 1)", "Retry-After": "60"],
-                    body: Data(count: 100_000)) }
+    @Test("An error whose body is announced over the limit, or breaks off, is still that error", arguments: [401, 503], [true, false])
+    func announcedError(status: Int, breaks: Bool) async {
+        server.respond { _ in
+            var answer = MockServer.Response(status: status, headers: ["Retry-After": "60"], body: Data(count: breaks ? 10 : 100_000))
+            if !breaks { answer.headers["Content-Length"] = "\(MediaLoader.largestOriginal + 1)" }
+            // Without a type the system holds a short answer back to guess one, and the break would hide the headers.
+            answer.headers["Content-Type"] = "application/json"
+            answer.breaks = breaks
+            return answer
+        }
         let loader = loader()
         do throws(MediaFailure) {
             _ = try await loader.image(for: .media(ref: "r", key: "1_photo"), maxPixelSize: 800, limit: MediaLoader.largestOriginal)

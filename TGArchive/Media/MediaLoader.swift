@@ -28,6 +28,9 @@ enum MediaFailure: Error, Equatable, Sendable {
         }
     }
 
+    /// The server asked to wait.
+    var isPause: Bool { if case let .failed(error) = self { error.retryAt != nil } else { false } }
+
     var isCancellation: Bool { self == .failed(.transport(.cancelled)) }
 
     /// The server did not refuse the picture: it did not get to answer, or the app did not want the data now. One that is
@@ -287,10 +290,14 @@ actor MediaLoader {
         guard isError || response.expectedContentLength <= Int64(limit) else { throw MediaFailure.heldBack }
         var data: [UInt8] = []
         if !isError { data.reserveCapacity(max(0, Int(response.expectedContentLength))) }
-        for try await byte in bytes {
-            data.append(byte)
-            if isError, data.count >= largestError { break }
-            if data.count > limit { throw MediaFailure.heldBack }
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                if isError, data.count >= largestError { break }
+                if data.count > limit { throw MediaFailure.heldBack }
+            }
+        } catch where isError && !Task.isCancelled {
+            // The status and the headers came, and they are what counts.
         }
         return (Data(data), response)
     }
