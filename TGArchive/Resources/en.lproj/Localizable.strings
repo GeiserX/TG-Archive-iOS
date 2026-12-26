@@ -17,7 +17,7 @@
 "api.error.httpsRequired" = "Remote servers need https. Put your server behind a reverse proxy with a certificate.";
 "api.error.cancelled" = "The request was cancelled.";
 "api.error.timedOut" = "Your server took too long to answer.";
-"api.error.certificate" = "This device doesn't trust your server's certificate. Your server needs a certificate from a public authority, such as Let's Encrypt, which needs a domain name, not only a home address. Or install your own authority on this device.";
+"api.error.certificate" = "This device doesn't trust your server's certificate. Use a domain name with a certificate from a public authority, such as Let's Encrypt. A private address, such as 192.168.x.x, can't get one. Or install your own authority on this device.";
 "api.error.offline" = "Can't reach your server. Check your connection, and that your server is on.";
 "api.error.decoding" = "Your server sent an answer this version can't read.";
 
