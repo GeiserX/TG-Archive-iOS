@@ -135,4 +135,42 @@ struct ConnectModelTests {
         }
         #expect(session.stored.role == .anonymous)
     }
+
+    @Test("A slow server gets words, a quick one none, and they go with the answer")
+    func slowServer() async throws {
+        let gate = MockServer.Gate()
+        let server = MockServer { request in
+            var response = FakeArchive.handler()(request)
+            response.gate = gate
+            return response
+        }
+        let store = FakeArchive.store(vault: vault)
+        let model = ConnectModel(address: server.address.baseURL.absoluteString, slowAfter: .milliseconds(200))
+        let probe = Task { await model.connect(using: store) }
+        while !model.isConnecting { await Task.yield() }
+        #expect(!model.isSlow, "it says so at once")
+        let end = ContinuousClock.now + .seconds(10)
+        while !model.isSlow, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.isSlow && model.isConnecting)
+        gate.open()
+        #expect(await probe.value)
+        #expect(!model.isSlow)
+
+        let quick = ConnectModel(address: server.address.baseURL.absoluteString, slowAfter: .milliseconds(1500))
+        #expect(await quick.connect(using: store))
+        try await Task.sleep(for: .seconds(2))
+        #expect(!quick.isSlow, "the words came after the answer")
+    }
+
+    @Test("An error goes when its address is edited")
+    func editedAddress() async {
+        let server = MockServer { _ in .transportFailure(.cannotConnectToHost) }
+        let model = ConnectModel(address: server.address.baseURL.absoluteString)
+        #expect(!(await model.connect(using: FakeArchive.store(vault: vault))))
+        #expect(model.error != nil)
+        model.address = model.address
+        #expect(model.error != nil, "it went without an edit")
+        model.address += "0"
+        #expect(model.error == nil)
+    }
 }

@@ -10,6 +10,10 @@ struct ConnectView: View {
     @Environment(SessionStore.self) private var store
     @State private var model: ConnectModel
     @FocusState private var addressFocused: Bool
+    /// From the address field to the end of Continue.
+    @ScaledMetric(relativeTo: .body) private var fieldAndContinue: CGFloat = 250
+
+    private enum Row { case address, proceed }
 
     static let serverDocs = URL(string: "https://github.com/GeiserX/Telegram-Archive")!
     static let accessDocs = URL(string: "https://github.com/GeiserX/Telegram-Archive/blob/main/docs/viewer/access.md")!
@@ -22,21 +26,18 @@ struct ConnectView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    header
-                }
-                .listRowBackground(Color.clear)
-                addressSection
-                actionsSection
-                demoSection
-                if model.needsServerSetup {
-                    Section {
-                        Link(destination: Self.accessDocs) {
-                            Label { Text("connect.setup.docs") } icon: { Image(systemName: "book") }
-                        }
+            ScrollViewReader { proxy in
+                form
+                    // As on the sign-in form: once the form has the keyboard's space. Continue rests on the keyboard, with
+                    // the field above it. Without room for both, the field goes to the middle.
+                    .onScrollGeometryChange(for: SignInView.FormViewport.self) { .init($0) } action: { _, viewport in
+                        guard addressFocused else { return }
+                        let fitsBoth = CGFloat(viewport.height - viewport.bottomInset) > fieldAndContinue + 100
+                        proxy.scrollTo(fitsBoth ? Row.proceed : .address, anchor: fitsBoth ? .bottom : .center)
                     }
-                }
+            }
+            .onChange(of: model.isSlow) { _, isSlow in
+                if isSlow { AccessibilityNotification.Announcement(String(localized: "connect.slow")).post() }
             }
             .readableContentWidth()
             .errorBanner(errorMessage, until: model.error?.retryAt, retry: retry)
@@ -53,6 +54,25 @@ struct ConnectView: View {
                             Text("common.cancel")
                         }
                         .accessibilityIdentifier("connect.cancel")
+                    }
+                }
+            }
+        }
+    }
+
+    private var form: some View {
+        Form {
+            Section {
+                header
+            }
+            .listRowBackground(Color.clear)
+            addressSection
+            actionsSection
+            demoSection
+            if model.needsServerSetup {
+                Section {
+                    Link(destination: Self.accessDocs) {
+                        Label { Text("connect.setup.docs") } icon: { Image(systemName: "book") }
                     }
                 }
             }
@@ -84,9 +104,10 @@ struct ConnectView: View {
                 .onSubmit { connect() }
                 .accessibilityIdentifier("connect.address")
 
-                ClearButton(text: $model.address)
+                ClearButton(text: $model.address) { addressFocused = true }
                     .accessibilityIdentifier("connect.address.clear")
             }
+            .id(Row.address)
         } header: {
             Text("connect.address.label")
         } footer: {
@@ -109,6 +130,14 @@ struct ConnectView: View {
             }
             .disabled(!model.canConnect)
             .accessibilityIdentifier("connect.continue")
+            .id(Row.proceed)
+
+            if model.isSlow {
+                Text("connect.slow")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("connect.slow")
+            }
 
             LabeledContent {
                 PasteButton(payloadType: String.self) { strings in
@@ -135,6 +164,7 @@ struct ConnectView: View {
                 }
             } label: {
                 Label { Text("connect.demo") } icon: { Image(systemName: "sparkles.rectangle.stack") }
+                    .foregroundStyle(model.isConnecting ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
             }
             .disabled(model.isConnecting)
             .accessibilityIdentifier("connect.demo")

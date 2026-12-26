@@ -17,7 +17,7 @@
 "api.error.httpsRequired" = "Remote servers need https. Put your server behind a reverse proxy with a certificate.";
 "api.error.cancelled" = "The request was cancelled.";
 "api.error.timedOut" = "Your server took too long to answer.";
-"api.error.certificate" = "This device doesn't trust your server's certificate. Your server needs a certificate from a public authority, such as Let's Encrypt, or install your own authority on this device.";
+"api.error.certificate" = "This device doesn't trust your server's certificate. Your server needs a certificate from a public authority, such as Let's Encrypt, which needs a domain name, not only a home address. Or install your own authority on this device.";
 "api.error.offline" = "Can't reach your server. Check your connection, and that your server is on.";
 "api.error.decoding" = "Your server sent an answer this version can't read.";
 
@@ -26,7 +26,7 @@
 "session.error.proxyAuthUnsupported" = "Proxy sign-in isn't supported in this version.";
 "session.error.busy" = "Already signing in.";
 "session.error.wrongCredentials" = "Wrong username or password.";
-"session.error.invalidLink" = "This link is invalid, revoked or expired.";
+"session.error.invalidLink" = "This link is invalid, revoked or expired. Paste the whole link, or ask for a new one.";
 "session.error.otherServer" = "This link is for another server. Tap Other Server and paste the link there.";
 
 /* The error banner (ErrorBanner). */
@@ -46,6 +46,7 @@
 "connect.paste.label" = "Have a share link?";
 "connect.paste.footer" = "Paste a share link to open the archive it gives access to, without an account.";
 "connect.setup.docs" = "How to set up sign-in on your server";
+"connect.slow" = "Still trying to reach your server…";
 "connect.error.offline" = "Nothing answers at this address. Check the address and its port, and that your server is on.";
 "connect.error.timedOut" = "This address took too long to answer. Check the address and its port, and that your server is on.";
 "connect.error.noHTTPS" = "Nothing answers over https at this address. If your server uses plain http, type http:// in front of it.";

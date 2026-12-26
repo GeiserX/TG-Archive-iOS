@@ -4,13 +4,20 @@ import Observation
 /// The connect screen's state: the address being typed and the result of probing it.
 @MainActor @Observable
 final class ConnectModel {
-    var address: String
+    /// An error is about the address it came for, so it goes when that changes.
+    var address: String {
+        didSet { if address != oldValue, !isConnecting { error = nil } }
+    }
     private(set) var isConnecting = false
+    /// The server has not answered for a while, so the screen says that the app still tries.
+    private(set) var isSlow = false
+    private let slowAfter: Duration
     private(set) var error: SessionError?
     @ObservationIgnored private var probe: Task<Result<Void, SessionError>, Never>?
 
-    init(address: String = "") {
+    init(address: String = "", slowAfter: Duration = .seconds(5)) {
         self.address = address
+        self.slowAfter = slowAfter
     }
 
     var canConnect: Bool {
@@ -25,6 +32,14 @@ final class ConnectModel {
     @discardableResult
     func connect(using store: SessionStore, retrying: Bool = false) async -> Bool {
         guard canConnect else { return false }
+        let slow = Task {
+            try? await Task.sleep(for: slowAfter)
+            if !Task.isCancelled { isSlow = true }
+        }
+        defer {
+            slow.cancel()
+            isSlow = false
+        }
         return await run(keepsError: retrying) { [address] () async throws(SessionError) in try await store.connect(address) }
     }
 

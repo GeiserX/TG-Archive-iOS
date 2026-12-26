@@ -74,4 +74,39 @@ final class DemoModeTests: DemoTestCase {
         XCTAssertTrue(element("connect.address").waitForExistence(timeout: 10), "the demo came back after a relaunch")
         XCTAssertFalse(element("demo.banner").exists)
     }
+
+    /// The address field and Continue both stay above the keyboard: on an iPad on its side, and on an iPhone with larger
+    /// text, since at the usual size the tallest one has room for them anyway. After an error, clearing the field gives it
+    /// the cursor and takes the error away.
+    func testContinueStaysAboveTheKeyboard() throws {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication.english()
+        self.app = app
+        if !isPad { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"] }
+        app.launch()
+        app.signOutIfSignedIn()
+        if element("signin.changeServer").waitForExistence(timeout: 2) { element("signin.changeServer").tap() }
+        if isPad { rotate(to: .landscapeLeft) }
+        let address = app.textFields["connect.address"], proceed = app.buttons["connect.continue"]
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "no connect screen")
+        address.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "no keyboard")
+        address.typeText("http://")
+        func bothShow() -> Bool {
+            address.exists && proceed.exists && address.isHittable && proceed.isHittable
+                && proceed.frame.maxY <= keyboard.frame.minY + 1
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while !bothShow(), Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) }
+        XCTAssertTrue(bothShow(), "the field at \(address.frame), Continue at \(proceed.frame), the keyboard at \(keyboard.frame)")
+
+        // No server's name, so nothing is asked.
+        address.typeText("\n")
+        XCTAssertTrue(element("banner.message").waitForExistence(timeout: 10), "no error for half an address")
+        XCTAssertFalse(hasFocus(address), "the field kept the cursor, so clearing it proves nothing")
+        element("connect.address.clear").tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5) && hasFocus(address), "clearing the field left no cursor in it")
+        XCTAssertTrue(element("banner.message").waitForNonExistence(timeout: 5), "the old error stays")
+    }
 }

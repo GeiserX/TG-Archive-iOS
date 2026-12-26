@@ -17,7 +17,7 @@
 "api.error.httpsRequired" = "Los servidores remotos necesitan https. Pon tu servidor detrás de un proxy inverso con certificado.";
 "api.error.cancelled" = "Se ha cancelado la petición.";
 "api.error.timedOut" = "Tu servidor ha tardado demasiado en responder.";
-"api.error.certificate" = "Este dispositivo no confía en el certificado de tu servidor. Tu servidor necesita un certificado de una autoridad pública, como Let's Encrypt, o instala tu propia autoridad en este dispositivo.";
+"api.error.certificate" = "Este dispositivo no confía en el certificado de tu servidor. Tu servidor necesita un certificado de una autoridad pública, como Let's Encrypt, que exige un nombre de dominio, no solo una dirección doméstica. O instala tu propia autoridad en este dispositivo.";
 "api.error.offline" = "No se puede conectar con tu servidor. Comprueba tu conexión y que tu servidor esté encendido.";
 "api.error.decoding" = "Tu servidor ha enviado una respuesta que esta versión no sabe leer.";
 
@@ -26,7 +26,7 @@
 "session.error.proxyAuthUnsupported" = "Esta versión no admite el inicio de sesión mediante proxy.";
 "session.error.busy" = "Ya se está iniciando sesión.";
 "session.error.wrongCredentials" = "Usuario o contraseña incorrectos.";
-"session.error.invalidLink" = "Este enlace no es válido, se ha revocado o ha caducado.";
+"session.error.invalidLink" = "Este enlace no es válido, se ha revocado o ha caducado. Pega el enlace completo o pide uno nuevo.";
 "session.error.otherServer" = "Este enlace es de otro servidor. Toca Otro servidor y pégalo allí.";
 
 /* The error banner (ErrorBanner). */
@@ -46,6 +46,7 @@
 "connect.paste.label" = "¿Tienes un enlace compartido?";
 "connect.paste.footer" = "Pega un enlace compartido para abrir el archivo al que da acceso, sin cuenta.";
 "connect.setup.docs" = "Cómo configurar el inicio de sesión en tu servidor";
+"connect.slow" = "Seguimos intentando conectar con tu servidor…";
 "connect.error.offline" = "Nada responde en esta dirección. Comprueba la dirección y su puerto, y que tu servidor esté encendido.";
 "connect.error.timedOut" = "Esta dirección ha tardado demasiado en responder. Comprueba la dirección y su puerto, y que tu servidor esté encendido.";
 "connect.error.noHTTPS" = "Nada responde por https en esta dirección. Si tu servidor usa http sin cifrar, escribe http:// delante.";
