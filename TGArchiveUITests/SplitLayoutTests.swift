@@ -63,17 +63,16 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(chatRow("Juniper").isSelected, "the open chat's row is not marked as selected")
         XCTAssertFalse(chatRow("Weekend Hikers").isSelected, "a chat that is not open is marked as selected")
 
-        // What the reader looks at: the message across the middle of the thread.
-        let middle = app.frame.midY
-        let read = try XCTUnwrap(elements(prefixed: "message.").allElementsBoundByIndex
-            .first { $0.frame.minY <= middle && $0.frame.maxY >= middle }?.identifier, "no message in the middle of the thread")
+        // A chat opens at its newest message, and stays there.
+        let newest = try XCTUnwrap(elements(prefixed: "message.").allElementsBoundByIndex
+            .max { $0.frame.maxY < $1.frame.maxY }?.identifier, "the thread shows no message")
 
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             rotate(to: orientation)
             XCTAssertTrue(app.navigationBars["Juniper Vale"].exists, "another chat shows after turning the iPad")
             XCTAssertNotNil(firstHittable(elements(prefixed: "message.")), "the thread is blank after turning the iPad")
-            XCTAssertTrue(app.frame.contains(CGPoint(x: element(read).frame.midX, y: element(read).frame.midY)),
-                          "the thread lost its place after turning the iPad")
+            XCTAssertTrue(element(newest).exists && app.frame.contains(element(newest).frame),
+                          "the newest message left the screen after turning the iPad")
             XCTAssertTrue(chatRow("Weekend Hikers").isHittable, "the list left the screen after turning the iPad")
             XCTAssertTrue(chatRow("Juniper").isSelected, "the open chat's row lost its selection after turning the iPad")
         }

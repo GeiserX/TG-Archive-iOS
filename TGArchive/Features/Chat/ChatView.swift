@@ -192,7 +192,8 @@ struct ChatView: View {
                     MessageRow(row: row, context: context, showsSenders: model.showsSenders, topicID: model.topicID,
                                anchor: model.anchor, endRoom: ReadableWidth.threadSide - 8 - sideMargin)
                         .onGeometryChange(for: OlderPagePin.Row?.self) { geometry in
-                            measuresAll || measured.contains(row.last.id) ? OlderPagePin.Row(message: row.last.id, in: geometry) : nil
+                            let place = OlderPagePin.Row(message: row.last.id, in: geometry)
+                            return measuresAll || place.isTall || measured.contains(row.last.id) ? place : nil
                         } action: { place in
                             pin.measure(row.last.id, at: place, layout: layoutID)
                         }
@@ -235,17 +236,24 @@ struct ChatView: View {
         DeviceLayout.isPad ? ReadableWidth.threadMargin(container: layout.laidOutSize?.width ?? 0) : 0
     }
 
+    /// In place of a message for a thread that rests at its newest one, where a chat opens: it stays there. In the middle
+    /// of a tall newest message, the message itself is kept as any other.
+    private static let newest = Int.max
+    private var restsAtNewest: Bool { !model.window.hasNewer && pin.look.isAtNewest }
+
     private var resizeTarget: Int? {
         // Before the first page is placed there is nothing to keep. Keep a search hit until the user scrolls
         // away from it, then keep the middle visible message.
         guard settled else { return nil }
+        let tall = pin.tallMessageInTheMiddle
         if let anchor = model.anchor, let row = rowID(of: anchor),
-           !userScrolled || visibleIDs.isEmpty || visibleIDs.contains(row) {
-            return anchor
+           !userScrolled || tall == nil && (visibleIDs.isEmpty || visibleIDs.contains(row)) {
+            return anchor == model.window.messages.last?.id && restsAtNewest ? Self.newest : anchor
         }
-        // At the newest message, where a chat opens, the thread stays there. The visible rows can still be those of the
-        // lazy stack's first guess then, and SwiftUI reports no others before a scroll.
-        if !model.window.hasNewer, pin.look.isAtNewest, let newest = model.window.messages.last?.id { return newest }
+        // The visible rows can still be those of the lazy stack's first guess then, and SwiftUI reports no others before a
+        // scroll.
+        if restsAtNewest { return Self.newest }
+        if let tall { return tall }
         return visibleIDs.isEmpty ? nil : visibleIDs[visibleIDs.count / 2]
     }
 
@@ -329,8 +337,8 @@ struct ChatView: View {
     private func place(_ id: Int) async {
         for pass in 0..<8 where jump == nil {
             // The middle is out of the newest message's reach, and asking for it can leave a gap under it.
-            if !model.window.hasNewer, id == model.window.messages.last?.id {
-                scroller?.scrollTo(rowID(of: id) ?? id, anchor: .bottom)
+            if id == Self.newest {
+                if let last = model.window.messages.last?.id { scroller?.scrollTo(rowID(of: last) ?? last, anchor: .bottom) }
             } else {
                 scroll(to: id, pass: pass)
             }
@@ -652,6 +660,9 @@ final class OlderPagePin {
             return UnitPoint(x: 0.5, y: abs(free) < 1 ? 0 : (top + self.height - height) / free)
         }
 
+        /// More than twice as high as the view. Half of it is never in view, so SwiftUI does not report it as visible.
+        var isTall: Bool { height > 2 * viewHeight }
+
         /// Some of it is in view.
         var isOnScreen: Bool { top < viewHeight && top + height > 0 }
 
@@ -718,6 +729,11 @@ final class OlderPagePin {
         let lowest = anyPart ? row.top + row.height - share * row.viewHeight : way
         if look.isAtTop, lowest < -1 { return .top }
         return look.isAtEnd && highest > 1 ? .bottom : nil
+    }
+
+    /// The tall message across the middle of the view.
+    var tallMessageInTheMiddle: Int? {
+        rows.values.first { $0.isTall && $0.top < $0.viewHeight / 2 && $0.top + $0.height > $0.viewHeight / 2 }?.message
     }
 
     /// Some of the row is in view.
