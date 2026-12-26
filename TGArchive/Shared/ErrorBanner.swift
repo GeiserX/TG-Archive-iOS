@@ -93,6 +93,7 @@ private struct NoHigher: Layout {
 /// seem to do nothing. When the server asked for a pause, the button shows the time left and works once it is over.
 struct RetryButton: View {
     var until: ContinuousClock.Instant?
+    var clock: () -> ContinuousClock.Instant = { .now }
     let action: () async -> Void
     @State private var isTrying = false
     @State private var now = ContinuousClock.now
@@ -124,12 +125,14 @@ struct RetryButton: View {
         .accessibilityLabel(Text("banner.retry"))
         .accessibilityValue(Text(verbatim: wait.map(Self.spoken) ?? ""))
         .task(id: until) {
-            now = .now
-            while let until, until > .now, !Task.isCancelled {
-                // At each whole second that is left.
-                let left = Self.seconds(until - .now)
-                try? await Task.sleep(for: .seconds(max(left - (left.rounded(.up) - 1), 0.05)))
-                now = .now
+            while !Task.isCancelled {
+                // One look at the clock for what shows and for the end: with two, the end could pass between them, and the
+                // button would stay off.
+                let read = clock()
+                now = read
+                guard let until, until > read else { return }
+                // At each whole second that is left, the last one at the end itself.
+                try? await Task.sleep(until: until - .seconds(Self.seconds(until - read).rounded(.up) - 1))
             }
         }
     }

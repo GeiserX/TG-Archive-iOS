@@ -167,6 +167,27 @@ enum APIError: Error, Equatable, Sendable {
     }
 }
 
+/// The pauses that servers asked for, by route or by server, each with its error until it is over.
+struct Holds<Key: Hashable & Sendable>: Sendable {
+    private var errors: [Key: APIError] = [:]
+
+    init() {}
+
+    /// The error of a pause that still runs.
+    func error(for key: Key) -> APIError? {
+        errors[key].flatMap { error in error.retryAt.map { $0 > .now } == true ? error : nil }
+    }
+
+    /// Keeps the pause an error asks for, if it asks for one, and returns the error that counts: a shorter pause never
+    /// replaces a longer one.
+    mutating func add(_ error: APIError, for key: Key) -> APIError {
+        guard let until = error.retryAt else { return error }
+        if let running = self.error(for: key), let end = running.retryAt, end > until { return running }
+        errors[key] = error
+        return error
+    }
+}
+
 /// How long a `Retry-After` header asks to wait: a number of seconds, or an HTTP date.
 enum RetryAfter {
     /// A longer wait is cut to a day, so a server's mistake cannot turn Retry off for good.

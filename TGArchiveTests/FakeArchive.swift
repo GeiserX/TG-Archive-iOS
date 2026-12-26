@@ -47,7 +47,7 @@ enum FakeArchive {
 
     /// A store wired to the mock servers, an in-memory vault and a throwaway defaults suite, past first launch.
     @MainActor
-    static func store(vault: MemoryVault, cache: URLCache = MockServer.cache()) -> SessionStore {
+    static func store(vault: any SessionVault, cache: URLCache = MockServer.cache()) -> SessionStore {
         let suite = "tgarchive.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)

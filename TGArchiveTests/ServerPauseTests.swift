@@ -125,20 +125,135 @@ struct ServerPauseTests {
         #expect(size(nil) == size(.now + .seconds(4000)))
 
         let tries = Counter()
-        let error = APIError.held(.tooManyRequests, until: .now + .seconds(3))
+        let error = APIError.held(.tooManyRequests, until: .now + .seconds(5))
         let label = String(localized: "banner.retry")
         let screen = try HostedScreen(Color.clear.errorBanner(error, retry: { tries.count += 1 }))
         #expect(await screen.wait { $0.element(label) != nil })
         let button = { screen.element(label) }
         #expect(button()?.accessibilityTraits.contains(.notEnabled) == true)
-        let first = try #require(button()?.accessibilityValue)
-        #expect(first.contains { $0.isNumber }, "it says \(first)")
-        #expect(await screen.wait { _ in button()?.accessibilityValue != first }, "the time stands still")
-        #expect(await screen.wait { _ in button()?.accessibilityTraits.contains(.notEnabled) == false })
+        func picture() -> Data? {
+            var isDrawn = false
+            let image = UIGraphicsImageRenderer(bounds: screen.window.bounds).image { _ in
+                isDrawn = screen.window.drawHierarchy(in: screen.window.bounds, afterScreenUpdates: true)
+            }
+            return isDrawn ? image.pngData() : nil
+        }
+        var said: [String] = [], drawn: Set<Data> = [], next = ContinuousClock.now
+        #expect(await screen.wait { _ in
+            if let value = button()?.accessibilityValue, !value.isEmpty, value != said.last { said.append(value) }
+            // From the second value on: the banner has come to rest, and only the digits still change.
+            if said.count >= 2, button()?.accessibilityTraits.contains(.notEnabled) == true, .now >= next {
+                if let picture = picture() { drawn.insert(picture) }
+                next = .now + .milliseconds(200)
+            }
+            return button()?.accessibilityTraits.contains(.notEnabled) == false
+        })
+        #expect(said.count >= 2 && said.allSatisfy { $0.contains { $0.isNumber } }, "it says \(said)")
+        #expect(drawn.count >= 2, "the digits on the screen stand still")
         #expect(ContinuousClock.now >= error.retryAt!)
         #expect((button()?.accessibilityValue ?? "").isEmpty)
         #expect(button()?.accessibilityActivate() == true)
         #expect(await screen.wait { _ in tries.count == 1 })
+    }
+
+    /// With two looks at the clock per step the end could pass between them, and the button stayed off.
+    @Test("Retry works again when the time runs out in the middle of a step")
+    func endOfTheCountdown() async throws {
+        let until = ContinuousClock.now + .milliseconds(300)
+        let looks = Counter()
+        let label = String(localized: "banner.retry")
+        let screen = try HostedScreen(RetryButton(until: until, clock: {
+            looks.count += 1
+            return looks.count == 1 ? until - .milliseconds(1) : until
+        }, action: {}))
+        #expect(await screen.wait { $0.element(label) != nil && looks.count > 0 })
+        try await Task.sleep(until: until + .seconds(1))
+        #expect(screen.element(label)?.accessibilityTraits.contains(.notEnabled) == false)
+        #expect((screen.element(label)?.accessibilityValue ?? "").isEmpty)
+    }
+
+    @Test("A shorter pause that comes later does not replace a longer one")
+    func longestPause() async throws {
+        let server = MockServer { request in
+            var answer = MockServer.Response(status: 503, headers: ["Retry-After": request.path.contains("/a") ? "60" : "1"])
+            answer.delay = request.path.contains("/a") ? 0 : 0.5
+            return answer
+        }
+        let client = client(server)
+        let long = Endpoint.media(ref: "a", key: "1", version: nil), short = Endpoint.media(ref: "b", key: "1", version: nil)
+        async let first = try? client.data(for: long)
+        async let second = try? client.data(for: short)
+        _ = await (first, second)
+        #expect(server.requests.count == 2)
+        let until = try #require(client.hold(on: long)?.retryAt)
+        #expect(until - .now > .seconds(50))
+    }
+
+    @Test("Continue, Return, paste and a new form wait for the server that asked, and another server stays free")
+    func connect() async throws {
+        let busy = MockServer { _ in .init(status: 503, headers: ["Retry-After": "2"]) }
+        let free = MockServer { _ in .json(#"{"authenticated": false, "auth_required": true}"#) }
+        let store = FakeArchive.store(vault: MemoryVault())
+        let address = busy.address.baseURL.absoluteString
+        let model = ConnectModel(address: address)
+        await model.connect(using: store)
+        let until = try #require(model.error?.retryAt)
+        await model.connect(using: store)
+        #expect(model.error?.retryAt == until)
+        await model.paste([address], using: store)
+        #expect(model.error?.retryAt == until)
+        let again = ConnectModel(address: address)
+        await again.connect(using: store)
+        #expect(again.error?.retryAt == until)
+        #expect(busy.requests.count == 1)
+
+        let other = ConnectModel(address: free.address.baseURL.absoluteString)
+        #expect(await other.connect(using: store))
+        try await Task.sleep(until: until + .milliseconds(20))
+        await model.connect(using: store)
+        #expect(busy.requests.count == 2, "it never asks again")
+    }
+
+    @Test("A pause for the sign-in on one server outlasts one on another")
+    func signInPerServer() async throws {
+        let answer: MockServer.Handler = { request in
+            request.path == "/api/login" ? .init(status: 429, headers: ["Retry-After": "60"])
+                : .json(#"{"authenticated": false, "auth_required": true}"#)
+        }
+        let first = MockServer(handler: answer), second = MockServer(handler: answer)
+        let store = FakeArchive.store(vault: MemoryVault())
+        for server in [first, second, first] {
+            try await store.connect(server.address.baseURL.absoluteString)
+            await #expect(throws: SessionError.self) { try await store.signIn(username: "admin", password: "x") }
+        }
+        #expect(first.requests(to: "/api/login").count == 1 && second.requests(to: "/api/login").count == 1)
+    }
+
+    @Test("A voice note and a video do not start while the server asked to wait")
+    func playback() async throws {
+        let server = MockServer { $0.path.contains("/media/") ? .init(status: 503, headers: ["Retry-After": "60"])
+            : .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#) }
+        let store = FakeArchive.store(vault: MemoryVault(StoredSession(
+            server: server.address, cookie: "c", cookieExpires: nil, username: "family", role: .viewer, noDownload: false)))
+        await store.restore()
+        guard case let .ready(session) = store.phase else { Issue.record("no session"); return }
+        let endpoint = Endpoint.media(ref: "r", key: "1_video", version: nil)
+        _ = try? await session.client.data(for: endpoint)
+        #expect(session.client.hold(on: endpoint) != nil)
+
+        let playback = AudioPlayback()
+        playback.toggle(endpoint, client: session.client, knownDuration: 3)
+        #expect(playback.state == .failed, "it went on to AVFoundation")
+
+        let media = try #require(try ThreadFixture.decode(#"""
+            {"id": 1, "date": "2026-02-01T10:00:00Z", "media": {"id": "1_video", "type": "video", "url": "/media/r/1_video"}}
+            """#).media)
+        let screen = try HostedScreen(MediaViewer(target: MediaTarget(ref: "r", messageID: 1, media: media), canShare: false)
+            .environment(store))
+        let retry = { screen.element(String(localized: "banner.retry")) }
+        #expect(await screen.wait { _ in retry() != nil })
+        #expect(retry()?.accessibilityTraits.contains(.notEnabled) == true)
+        #expect(screen.element(String(localized: "media.failed")) != nil)
     }
 
     @Test("After too many sign-ins the button is off for as long as the server says, and nothing is sent meanwhile")

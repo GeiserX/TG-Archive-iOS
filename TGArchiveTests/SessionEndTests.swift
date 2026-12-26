@@ -94,6 +94,39 @@ struct SessionEndTests {
         #expect(other.element { $0.contains(notice) } == nil)
     }
 
+    @Test("The warning about a session that may still be active goes with the next sign-in there, and as a new sign-out starts")
+    func warningEnds() async throws {
+        let gate = MockServer.Gate()
+        let signIn = FakeArchive.handler()
+        let server = MockServer { $0.path == "/api/logout" ? .init(status: 502) : signIn($0) }
+        let store = FakeArchive.store(vault: MemoryVault())
+        try await store.connect(server.address.baseURL.absoluteString)
+        try await store.signIn(username: "admin", password: "x")
+        await store.signOut()
+        #expect(store.signOutUnconfirmedAt == server.address)
+        try await store.signIn(username: "admin", password: "x")
+        #expect(store.signOutUnconfirmedAt == nil, "the sign-in left it")
+
+        // One from another server is on record as this sign-out starts.
+        let other = MockServer { $0.path == "/api/logout" ? .init(status: 502) : signIn($0) }
+        await store.signOut()
+        #expect(store.signOutUnconfirmedAt == server.address)
+        try await store.connect(other.address.baseURL.absoluteString)
+        try await store.signIn(username: "admin", password: "x")
+        #expect(store.signOutUnconfirmedAt == server.address, "a sign-in elsewhere says nothing about it")
+        other.respond { _ in
+            var answer = MockServer.Response.json(#"{"success": true}"#)
+            answer.gate = gate
+            return answer
+        }
+        let leaving = Task { await store.signOut() }
+        for _ in 0..<2000 where other.requests(to: "/api/logout").isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(store.signOutUnconfirmedAt == nil, "the old warning shows while the server is asked")
+        gate.open()
+        await leaving.value
+        #expect(store.signOutUnconfirmedAt == nil)
+    }
+
     // MARK: - Files
 
     /// No picture was ever shown, so no loader takes part.
@@ -119,6 +152,29 @@ struct SessionEndTests {
         await store.restore()
         #expect(!FileManager.default.fileExists(atPath: file))
         #expect(cache.cachedResponse(for: URLRequest(url: url)) == nil)
+    }
+
+    /// A Keychain that cannot be read now.
+    private struct LockedVault: SessionVault {
+        func load() throws -> StoredSession? { throw KeychainError() }
+        func save(_ session: StoredSession) throws {}
+        func delete() throws { Issue.record("it deleted the session") }
+        struct KeychainError: Error {}
+    }
+
+    @Test("A launch that cannot read the Keychain wipes nothing: the session can still be there")
+    func unreadableVault() async throws {
+        let cache = MockServer.cache()
+        let store = FakeArchive.store(vault: LockedVault(), cache: cache)
+        let file = try leaveAFile(in: store.files)
+        let url = MockServer().address.baseURL.appending(path: "media/r/1")
+        let answer = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+        cache.storeCachedResponse(CachedURLResponse(response: answer, data: Data([1])), for: URLRequest(url: url))
+        await store.restore()
+        #expect(store.phase == .connect)
+        #expect(FileManager.default.fileExists(atPath: file))
+        #expect(cache.cachedResponse(for: URLRequest(url: url)) != nil)
+        store.files.wipe()
     }
 
     @Test("A launch with a session keeps its files")

@@ -113,8 +113,10 @@ final class SessionStore {
     @ObservationIgnored private var wipeSteps: [@MainActor () async -> Void] = []
     /// The wipe of the session that just ended; a new sign-in waits for it.
     @ObservationIgnored private var teardown: Task<Void, Never>?
-    /// The server asked to wait before the next sign-in. Every sign-in makes its own client, so the store remembers.
-    @ObservationIgnored private var signInHold: (server: ServerAddress, error: APIError)?
+    /// The servers that asked to wait before the next sign-in, and before the next look at their address. Each try makes
+    /// its own client, so the store remembers.
+    @ObservationIgnored private var signInHolds = Holds<ServerAddress>()
+    @ObservationIgnored private var connectHolds = Holds<ServerAddress>()
 
     private static let log = Logger(subsystem: "io.github.geiserx.tgarchive", category: "session")
 
@@ -164,13 +166,14 @@ final class SessionStore {
         do {
             stored = try vault.load()
         } catch {
+            // The session can be there and not readable now, so everything of it stays.
             Self.log.error("keychain read failed: \(String(describing: error), privacy: .public)")
-            stored = nil
+            phase = .connect
+            return
         }
         guard let stored else {
             phase = .connect
-            // An app that was closed in the middle of a sign-out has left them. The Keychain item stays: it can be there
-            // and not readable now.
+            // An app that was closed in the middle of a sign-out has left them.
             cache.removeAllCachedResponses()
             files.wipe()
             return
@@ -225,18 +228,19 @@ final class SessionStore {
     /// server runs in anonymous mode. Cancelled, it changes nothing, however late the server answers.
     func connect(_ text: String) async throws(SessionError) {
         guard let parsed = ServerAddress.parse(text) else { throw .invalidAddress }
+        if let hold = connectHolds.error(for: parsed.address) { throw .api(hold) }
         let probe = makeClient(parsed.address, cookie: nil)
         defer { probe.urlSession.finishTasksAndInvalidate() }
         let check: AuthCheck
         do {
             check = try await probe.get(.authCheck)
         } catch {
-            switch error {
+            switch connectHolds.add(error, for: parsed.address) {
             case .decoding, .notFound: throw .api(.notAnArchiveServer)
             // Never tried over http instead: a password would then go unprotected without the user's choice.
             case .transport where !parsed.hasScheme && parsed.address.allowsPlainHTTP
                 && !error.isCertificate && !error.isCancellation && !error.isOffline: throw .nothingOverHTTPS
-            default: throw .api(error)
+            case let error: throw .api(error)
             }
         }
         if check.setupRequired == true { throw .setupRequired }
@@ -292,9 +296,7 @@ final class SessionStore {
     private func signIn(with credential: Credential) async throws(SessionError) {
         guard !isSigningIn else { throw .busy }
         guard let server = signInServer else { throw .noServer }
-        if let signInHold, signInHold.server == server, let until = signInHold.error.retryAt, until > .now {
-            throw .api(signInHold.error)
-        }
+        if let hold = signInHolds.error(for: server) { throw .api(hold) }
         isSigningIn = true
         defer { isSigningIn = false }
 
@@ -313,9 +315,8 @@ final class SessionStore {
                 (response, cookie) = try await client.post(.tokenLogin, body: TokenBody(token: token))
             }
         } catch {
-            if error.retryAt != nil { signInHold = (server, error) }
             // A 401 from a login route is about what the user typed, never about a session.
-            guard error == .unauthorized else { throw .api(error) }
+            guard error == .unauthorized else { throw .api(signInHolds.add(error, for: server)) }
             switch credential {
             case .password: throw .wrongCredentials
             case .token: throw .invalidLink
@@ -338,8 +339,7 @@ final class SessionStore {
         } catch {
             _ = await logout(using: signedIn)
             signedIn.urlSession.invalidateAndCancel()
-            if error.retryAt != nil { signInHold = (server, error) }
-            throw .api(error)
+            throw .api(signInHolds.add(error, for: server))
         }
         guard check.authenticated else {
             signedIn.urlSession.invalidateAndCancel()
@@ -359,6 +359,7 @@ final class SessionStore {
             defaults.set(username, forKey: Keys.lastUsername)
         }
         connectionProblem = nil
+        if signOutUnconfirmedAt == server { signOutUnconfirmedAt = nil }
         phase = .ready(Session(stored: stored, client: signedIn))
     }
 
@@ -368,6 +369,7 @@ final class SessionStore {
                                    role: .anonymous, noDownload: false)
         save(stored)
         connectionProblem = nil
+        if signOutUnconfirmedAt == server { signOutUnconfirmedAt = nil }
         phase = .ready(Session(stored: stored, client: makeClient(server, cookie: nil)))
     }
 
@@ -379,6 +381,7 @@ final class SessionStore {
         if case let .ready(session) = phase {
             client = session.client
             stored = session.stored
+            signOutUnconfirmedAt = nil
             // The old session is gone from here on, whether or not the new sign-in works.
             phase = .signIn(session.stored.server, prefilledToken: nil, reason: nil)
         } else {
@@ -401,6 +404,8 @@ final class SessionStore {
     func signOut() async {
         guard case let .ready(session) = phase else { return }
         let stored = session.stored
+        // The sign-in screen shows while the server is still asked: an older answer says nothing about this session.
+        signOutUnconfirmedAt = nil
         phase = stored.role == .anonymous
             ? .connect
             : .signIn(stored.server, prefilledToken: nil, reason: nil)
