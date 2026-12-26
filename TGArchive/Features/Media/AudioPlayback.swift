@@ -132,6 +132,9 @@ final class AudioPlayback {
             case .unauthorized:
                 self.state = .failed
                 await unauthorized()
+            case .playable where client.hold(on: endpoint) != nil:
+                // It came while the file was loading.
+                self.state = .failed
             case let .playable(seconds):
                 self.duration = seconds ?? knownDuration
                 self.play(asset)

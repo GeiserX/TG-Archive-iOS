@@ -198,6 +198,31 @@ struct CellAccessTests {
         playback.stop()
     }
 
+    @Test("A voice note that was loading as the server asked for a pause does not start, and a later tap plays it")
+    func pauseWhileLoading() async throws {
+        let players = Counter()
+        let playback = AudioPlayback {
+            players.count += 1
+            return ToldPlayer(playerItem: $0)
+        }
+        let client = APIClient(server: DemoArchive.address, cookie: nil, configuration: .ephemeral)
+        let endpoint = Endpoint.media(ref: "bn9xLPViyAyVGYJEkdhCkg", key: "921_voice")
+        playback.toggle(endpoint, client: client, knownDuration: 14)
+        #expect(playback.state == .loading)
+        let answer = try #require(HTTPURLResponse(url: DemoArchive.address.baseURL, statusCode: 503, httpVersion: nil,
+                                                  headerFields: ["Retry-After": "4"]))
+        _ = client.error(for: answer, body: Data(), from: endpoint)
+        let until = try #require(client.hold(on: endpoint)?.retryAt)
+        for _ in 0..<1000 where playback.state == .loading { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(playback.state == .failed && players.count == 0)
+        #expect(ContinuousClock.now < until, "the file took longer than the pause, so this shows nothing")
+        try await Task.sleep(until: until + .milliseconds(20))
+        playback.toggle(endpoint, client: client, knownDuration: 14)
+        for _ in 0..<1000 where playback.state == .loading { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(playback.state == .playing && players.count == 1)
+        playback.stop()
+    }
+
     /// A player that says what iOS would, without a sound.
     private final class ToldPlayer: AVPlayer, @unchecked Sendable {
         private var told = AVPlayer.TimeControlStatus.paused
