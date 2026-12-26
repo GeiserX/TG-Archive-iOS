@@ -194,15 +194,15 @@ struct SettingsModelTests {
         let screen = try HostedScreen(SettingsView(session: session).environment(store))
         let signOut = String(localized: "settings.signOut"), figure = String(localized: "settings.stats.messages")
         #expect(await screen.wait { $0.element(signOut) != nil && !server.requests(to: "/api/stats").isEmpty })
-        try await Task.sleep(for: .milliseconds(300))
         let before = try #require(screen.element(signOut)).accessibilityFrame
         #expect(screen.element { $0.hasPrefix(figure) } == nil)
         gate.open()
-        #expect(await screen.wait { $0.element { $0.hasPrefix(figure) } != nil })
-        try await Task.sleep(for: .milliseconds(500))
+        #expect(await screen.wait {
+            guard let row = $0.element({ $0.hasPrefix(figure) }), let button = $0.element(signOut) else { return false }
+            return row.accessibilityFrame.minY >= button.accessibilityFrame.maxY
+        }, "the figures are not under Sign Out")
         let after = try #require(screen.element(signOut)).accessibilityFrame
         #expect(after == before, "Sign Out went from \(before) to \(after)")
-        #expect(try #require(screen.element { $0.hasPrefix(figure) }).accessibilityFrame.minY >= after.maxY)
     }
 
     @Test("Clear Cache promises a new download only where one can come")
@@ -215,5 +215,9 @@ struct SettingsModelTests {
         }
         #expect(footer(noDownload: false) == String(localized: "settings.clearCache.footer"))
         #expect(footer(noDownload: true) == String(localized: "settings.clearCache.footer.kept"))
+        let demo = StoredSession(server: DemoArchive.address, cookie: nil, cookieExpires: nil, username: nil, role: .anonymous,
+                                 noDownload: false)
+        #expect(SettingsModel.clearCacheFooter(for: Session(stored: demo, client: DemoArchive.client()))
+            == String(localized: "settings.clearCache.footer.kept"))
     }
 }
