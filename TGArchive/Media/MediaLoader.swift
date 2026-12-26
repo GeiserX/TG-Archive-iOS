@@ -261,8 +261,7 @@ actor MediaLoader {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = if let limit { try await limitedData(for: request, session: session, limit: limit) }
-                else { try await session.data(for: request) }
+            (data, response) = try await Self.data(for: request, session: session, limit: limit)
         } catch let failure as MediaFailure {
             throw failure
         } catch {
@@ -279,22 +278,21 @@ actor MediaLoader {
     /// The most of an error's body that is read, which is enough for its detail.
     private static let largestError = 64 * 1024
 
-    /// The bytes of a request, stopped as soon as they pass `limit`. The archive's size can be missing or wrong. An error
-    /// stays the server's answer, however long its body says it is.
-    private static func limitedData(for request: URLRequest, session: URLSession,
-                                    limit: Int) async throws -> (Data, URLResponse) {
+    /// The bytes of a request, stopped as soon as they pass `limit`, if there is one. The archive's size can be missing or
+    /// wrong. An error stays the server's answer, however long its body says it is, and when it breaks off.
+    private static func data(for request: URLRequest, session: URLSession, limit: Int?) async throws -> (Data, URLResponse) {
         let (bytes, response) = try await session.bytes(for: request)
         // Ends the transfer when this throws; does nothing once all the bytes are here.
         defer { bytes.task.cancel() }
         let isError = (response as? HTTPURLResponse).map { !(200..<300).contains($0.statusCode) } ?? false
-        guard isError || response.expectedContentLength <= Int64(limit) else { throw MediaFailure.heldBack }
+        guard isError || limit.map({ response.expectedContentLength <= Int64($0) }) ?? true else { throw MediaFailure.heldBack }
         var data: [UInt8] = []
-        if !isError { data.reserveCapacity(max(0, Int(response.expectedContentLength))) }
+        if !isError { data.reserveCapacity(min(max(0, Int(response.expectedContentLength)), limit ?? largestOriginal)) }
         do {
             for try await byte in bytes {
                 data.append(byte)
                 if isError, data.count >= largestError { break }
-                if data.count > limit { throw MediaFailure.heldBack }
+                if let limit, data.count > limit { throw MediaFailure.heldBack }
             }
         } catch where isError && !Task.isCancelled {
             // The status and the headers came, and they are what counts.

@@ -163,8 +163,17 @@ struct MediaLoaderTests {
         await #expect(throws: MediaFailure.heldBack) { try await shownSides() }
     }
 
-    @Test("An error whose body is announced over the limit, or breaks off, is still that error", arguments: [401, 503], [true, false])
-    func announcedError(status: Int, breaks: Bool) async {
+    @Test("A picture that someone opened has no limit")
+    func noLimit() async throws {
+        let file = Self.original + Data(count: MediaLoader.largestOriginal)
+        server.respond { _ in .init(status: 200, body: file) }
+        #expect(try await loader().image(for: .media(ref: "r", key: "1_photo"), maxPixelSize: 4096).longSide > 0)
+    }
+
+    @Test("An error whose body is announced over the limit, or breaks off, is still that error", arguments: [401, 503],
+          [(true, MediaLoader.largestOriginal), (false, MediaLoader.largestOriginal), (true, nil)])
+    func announcedError(status: Int, load: (breaks: Bool, limit: Int?)) async {
+        let breaks = load.breaks
         server.respond { _ in
             var answer = MockServer.Response(status: status, headers: ["Retry-After": "60"], body: Data(count: breaks ? 10 : 100_000))
             if !breaks { answer.headers["Content-Length"] = "\(MediaLoader.largestOriginal + 1)" }
@@ -175,7 +184,7 @@ struct MediaLoaderTests {
         }
         let loader = loader()
         do throws(MediaFailure) {
-            _ = try await loader.image(for: .media(ref: "r", key: "1_photo"), maxPixelSize: 800, limit: MediaLoader.largestOriginal)
+            _ = try await loader.image(for: .media(ref: "r", key: "1_photo"), maxPixelSize: 800, limit: load.limit)
             Issue.record("no error")
         } catch {
             if status == 401 {
