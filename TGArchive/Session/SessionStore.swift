@@ -423,11 +423,17 @@ final class SessionStore {
             // The old session is gone from here on, whether or not the new sign-in works.
             phase = .signIn(session.stored.server, prefilledToken: nil, reason: nil)
         } else {
-            stored = try? vault.load()
+            do {
+                stored = try vault.load()
+                if stored == nil { return }
+            } catch {
+                // A login can be there that cannot be read now. A launch keeps everything of it, but the next session
+                // must not start with its cache and downloads.
+                Self.log.error("keychain read failed: \(String(describing: error), privacy: .public)")
+            }
         }
-        guard let stored else { return }
         await stopWork()
-        if stored.cookie != nil {
+        if let stored, stored.cookie != nil {
             let logoutClient = client ?? makeClient(stored.server, cookie: stored.cookie)
             signOutUnconfirmedAt = await logout(using: logoutClient) ? nil : stored.server
             client = logoutClient
