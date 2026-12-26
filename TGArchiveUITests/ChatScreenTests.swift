@@ -62,4 +62,38 @@ final class ChatScreenTests: DemoTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: 10), .completed, "the header says \(header.label)")
         XCTAssertTrue(app.navigationBars["Weekend Hikers"].exists, "the bar lost its title")
     }
+
+    /// What scrolls under the header is hidden, not blurred: beside the title the bar has one colour.
+    func testNoWordsShowThroughTheHeader() throws {
+        startDemo()
+        openChat(titled: "Weekend Hikers")
+        let header = element("chat.header")
+        XCTAssertTrue(header.waitForExistence(timeout: 10), "the chat has no header")
+        for swipe in 0..<5 {
+            let bar = app.navigationBars["Weekend Hikers"].frame
+            // After the title the bar is empty.
+            let start = header.frame.maxX + 12
+            let beside = CGRect(x: start, y: bar.minY + 4, width: bar.maxX - 8 - start, height: bar.height - 8)
+            XCTAssertGreaterThan(beside.width, 20, "no room beside the title at \(header.frame)")
+            XCTAssertLessThanOrEqual(try spread(of: beside), 6, "something shows through at \(beside) after \(swipe) swipes")
+            app.scrollViews.firstMatch.swipeDown(velocity: .slow)
+        }
+    }
+
+    /// The largest difference in one colour channel, from 0 to 255, inside a part of the screen.
+    private func spread(of area: CGRect) throws -> Int {
+        let image = XCUIScreen.main.screenshot().image
+        let scale = image.scale
+        let cut = try XCTUnwrap(image.cgImage?.cropping(to: CGRect(x: area.minX * scale, y: area.minY * scale,
+                                                                   width: area.width * scale, height: area.height * scale)))
+        var bytes = [UInt8](repeating: 0, count: cut.width * cut.height * 4)
+        let context = try XCTUnwrap(CGContext(data: &bytes, width: cut.width, height: cut.height, bitsPerComponent: 8,
+                                              bytesPerRow: cut.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
+        return (0..<3).map { channel in
+            let values = stride(from: channel, to: bytes.count, by: 4).map { Int(bytes[$0]) }
+            return values.max()! - values.min()!
+        }.max()!
+    }
 }

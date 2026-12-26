@@ -117,6 +117,9 @@ struct ChatView: View {
                                closeNotice: { model.forgetMissedAnchor() }, retry: retry)
         .navigationTitle(Text(verbatim: navigationTitle))
         .navigationBarTitleDisplayMode(.inline)
+        // Solid: words that went under the system's glass showed as a blurred ghost behind the title.
+        .toolbarBackground(Color.threadBackground, for: .navigationBar)
+        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 ChatHeader(title: navigationTitle, chat: chat, ref: model.ref,
@@ -187,7 +190,7 @@ struct ChatView: View {
                 }
                 ForEach(rows) { row in
                     MessageRow(row: row, context: context, showsSenders: model.showsSenders, topicID: model.topicID,
-                               anchor: model.anchor)
+                               anchor: model.anchor, endRoom: ReadableWidth.threadSide - 8 - sideMargin)
                         .onGeometryChange(for: OlderPagePin.Row?.self) { geometry in
                             measuresAll || measured.contains(row.last.id) ? OlderPagePin.Row(message: row.last.id, in: geometry) : nil
                         } action: { place in
@@ -213,6 +216,7 @@ struct ChatView: View {
             .scrollTargetLayout()
             // On an iPad the bubbles keep to a centred column, so the two sides of a chat stay near each other.
             .frame(maxWidth: DeviceLayout.isPad ? ReadableWidth.thread : nil)
+            .padding(.horizontal, sideMargin)
             .frame(maxWidth: .infinity)
             .id(ThreadContentID())
         }
@@ -224,6 +228,11 @@ struct ChatView: View {
         .onChange(of: Extent(edge: olderEdge, count: model.window.messages.count)) { keepPlace() }
         // The scroll view that was in motion is gone.
         .onChange(of: layout.scrollViewID) { pin.isResting = true }
+    }
+
+    /// The iPad's margin beside the bubbles. An iPhone has none, so there our own messages end before the jump button.
+    private var sideMargin: CGFloat {
+        DeviceLayout.isPad ? ReadableWidth.threadMargin(container: layout.laidOutSize?.width ?? 0) : 0
     }
 
     private var resizeTarget: Int? {
@@ -542,24 +551,27 @@ struct ChatView: View {
         }
     }
 
-    /// While newer messages are not loaded, and wherever the newest is more than a screen away. It can stand on a
-    /// message, so its ground lets no words through.
+    /// While newer messages are not loaded, and wherever the newest is more than a screen away. It stands
+    /// at the side that the bubbles leave free.
     @ViewBuilder
     private var jumpButton: some View {
         if settled && (model.window.hasNewer || isFarFromEnd) {
             Button {
                 jumpToLatest()
             } label: {
-                Label("chat.jumpToLatest", systemImage: "chevron.down")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Color.incomingBubble, in: Capsule())
-                    .overlay { Capsule().strokeBorder(Color.bubbleMeta.opacity(0.4)) }
-                    .contentShape(Capsule())
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 40, height: 40)
+                    .background(Color.incomingBubble, in: Circle())
+                    .overlay { Circle().strokeBorder(Color.bubbleMeta.opacity(0.4)) }
+                    // The 44 points that a finger needs.
+                    .padding(2)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .padding()
+            .padding(.trailing, 2)
+            .padding(.bottom, 14)
+            .accessibilityLabel(Text("chat.jumpToLatest"))
             .accessibilityIdentifier("chat.jumpToLatest")
         }
     }

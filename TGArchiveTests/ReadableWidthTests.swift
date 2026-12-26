@@ -12,6 +12,13 @@ struct ReadableWidthTests {
         }
     }
 
+    @Test("A thread beside the list keeps a margin while its bubbles keep a phone's width", arguments: [
+        (320 as CGFloat, 0 as CGFloat), (384, 0), (404, 10), (494, 48), (684, 48), (870, 48),
+    ])
+    func threadMargin(_ container: CGFloat, _ margin: CGFloat) {
+        #expect(ReadableWidth.threadMargin(container: container) == margin)
+    }
+
     @Test("Above the cap the margins centre content exactly as wide as the cap")
     func centredAboveCap() {
         // An 11-inch iPad in portrait is 820 points wide; a 13-inch one in landscape is 1376.

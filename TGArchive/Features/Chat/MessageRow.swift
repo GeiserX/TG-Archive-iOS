@@ -12,6 +12,8 @@ struct MessageRow: View {
     let topicID: Int?
     /// The message a search opened the thread at.
     let anchor: Int?
+    /// What our own messages leave free at their end.
+    var endRoom: CGFloat = 0
 
     static let runSpacing: CGFloat = 8
     static let joinedSpacing: CGFloat = 2
@@ -48,6 +50,7 @@ struct MessageRow: View {
                           topicID: topicID, anchor: anchor)
             if !row.first.isOutgoing { Spacer(minLength: 40) }
         }
+        .padding(.trailing, row.first.isOutgoing ? max(0, endRoom) : 0)
     }
 }
 
