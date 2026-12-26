@@ -65,14 +65,14 @@ final class SearchModel {
         await run { generation in await self.loadPage(query, offset: offset, generation: generation) }
     }
 
-    /// After an error: the next page when rows show, else the first.
+    /// After an error: the next page when rows show, else the first. The error stays until the answer.
     func retry() async {
-        guard let query = appliedQuery else { return }
-        error = nil
+        guard let query = appliedQuery, loadTask == nil else { return }
         if results.isEmpty {
             await run { generation in await self.loadFirstPage(query, generation: generation) }
         } else {
-            await loadMore()
+            let offset = nextOffset
+            await run { generation in await self.loadPage(query, offset: offset, generation: generation) }
         }
     }
 

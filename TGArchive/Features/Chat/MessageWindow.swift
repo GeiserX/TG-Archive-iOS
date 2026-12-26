@@ -11,44 +11,67 @@ struct MessageWindow: Equatable, Sendable {
     private(set) var hasOlder = false
     /// Newer messages exist past the last one: only when the thread was opened at an anchor.
     private(set) var hasNewer = false
+    /// The highest id up to which the pages by id have come. A page by date can hold a much higher one.
+    private var newestID: Int?
+    /// The oldest message up to which the pages by date have come. A page by id can hold a much older one.
+    private(set) var oldest: Message?
 
     init() {}
 
     /// The newest page of a thread. `full` is true when the page came back as long as asked, so more may exist.
     init(newest page: [Message], full: Bool) {
         merge(page)
+        newestID = page.map(\.id).max()
+        oldest = messages.first
         hasOlder = full
         hasNewer = false
     }
 
     /// The page that holds an anchor and the messages before it. Newer messages are assumed until a page
-    /// of them comes back short.
-    init(anchored page: [Message], full: Bool) {
+    /// of them comes back short. Older ones are assumed too: the page is cut by id, so a short one does not say
+    /// that no message with a higher id has an earlier date.
+    init(anchored page: [Message]) {
         merge(page)
-        hasOlder = full
+        newestID = page.map(\.id).max()
+        oldest = messages.first
+        hasOlder = !page.isEmpty
         hasNewer = true
     }
 
     /// Adds an older page.
     mutating func addOlder(_ page: [Message], full: Bool) {
         merge(page)
+        oldest = (page + [oldest].compactMap(\.self)).min { ($0.date, $0.id) < ($1.date, $1.id) }
         hasOlder = full
     }
 
     /// Adds a newer page.
     mutating func addNewer(_ page: [Message], full: Bool) {
         merge(page)
+        newestID = (page.map(\.id) + [newestID].compactMap(\.self)).max()
         hasNewer = full
     }
 
-    /// The cursor for the page before the oldest message: its date and id, as the server pages.
+    /// The cursor for the page of older messages: a date and id, as the server pages. It goes on where the last page by
+    /// date ended. A page of newer ids can bring an imported message with a far older date: going on from that would
+    /// skip every message between.
     var olderCursor: MessageCursor? {
-        messages.first.map { .before(date: $0.date, id: $0.id) }
+        oldest.map { .before(date: $0.date, id: $0.id) }
     }
 
-    /// The cursor for the page after the highest id held; the server's `after_id` bound is by id.
+    /// The cursor for the page of newer ids; the server's `after_id` bound is by id. It goes on where the last page by
+    /// id ended. An older page comes by date and can hold higher ids, as in a forum archived topic by topic: going on
+    /// from those would skip every message between.
     var newerCursor: MessageCursor? {
-        messages.map(\.id).max().map { .after(id: $0) }
+        newestID.map { .after(id: $0) }
+    }
+
+    /// Whether a page puts a message between those held, or above them. A page of newer ids can: ids are not a time
+    /// order, as in a forum archived topic by topic.
+    func takesAmong(_ page: [Message]) -> Bool {
+        guard let last = messages.last else { return false }
+        let held = Set(messages.map(\.id))
+        return page.contains { !held.contains($0.id) && ($0.date, $0.id) < (last.date, last.id) }
     }
 
     /// Merges a page without duplicates: a message already held is replaced by the copy just read.

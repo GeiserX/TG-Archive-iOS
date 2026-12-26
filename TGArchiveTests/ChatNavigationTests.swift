@@ -56,6 +56,17 @@ struct ChatNavigationTests {
         #expect(navigation.sidebarPath == [])
     }
 
+    @Test("Choosing the open chat again is still a change, so the sidebar drops its own push")
+    func openChatAgain() {
+        var navigation = ChatNavigation()
+        navigation.setSidebarPath([hikers])
+        let before = navigation
+        navigation.setSidebarPath([hikers])
+        #expect(navigation != before)
+        #expect(navigation.detail == hikers)
+        #expect(navigation.sidebarPath == [])
+    }
+
     @Test("Closing the chat empties the detail and leaves the sidebar alone")
     func closeDetail() {
         var navigation = ChatNavigation()

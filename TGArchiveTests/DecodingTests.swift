@@ -392,10 +392,12 @@ struct DecodingTests {
         #expect(ArchiveDate.parse(text) == nil)
     }
 
-    @Test("A cursor date goes back as UTC with Z")
-    func cursorDateFormat() throws {
-        let date = try #require(ArchiveDate.parse("2026-10-07T13:48:00"))
-        #expect(ArchiveDate.format(date) == "2026-10-07T13:48:00Z")
+    @Test("A cursor date goes back as UTC with Z, with the fraction the server sent",
+          arguments: ["2026-10-07T13:48:00", "2026-10-07T13:48:00.500000", "2026-10-07T13:48:59.999999", "2026-10-07T13:48:00.000001",
+                      "1969-12-31T23:59:59.250000"])
+    func cursorDateFormat(_ text: String) throws {
+        let date = try #require(ArchiveDate.parse(text))
+        #expect(ArchiveDate.format(date) == text + "Z")
     }
 
     @Test("A decoding error names the path, never the value")

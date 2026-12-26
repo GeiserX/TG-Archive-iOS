@@ -4,6 +4,7 @@ import SwiftUI
 /// number of voters, and "Closed" once it closed. A poll kept without its question and answers says so.
 struct PollCell: View {
     let poll: Poll?
+    let footer: MessageFooter?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -13,11 +14,11 @@ struct PollCell: View {
                 Image(systemName: MediaKindLabel.pollSymbol)
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.bubbleMeta)
             if poll?.isEmpty ?? true {
                 Text("chat.media.detailsNotArchived")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.bubbleMeta)
             }
             if let question = poll?.question?.nonBlank {
                 Text(verbatim: question)
@@ -27,24 +28,28 @@ struct PollCell: View {
             ForEach(poll?.rows ?? []) { row in
                 PollRowView(row: row)
             }
-            HStack(spacing: 6) {
-                if let voters = poll?.results?.totalVoters {
-                    Text("chat.poll.voters \(voters)")
-                }
-                if poll?.multipleChoice == true {
-                    Text(verbatim: "·")
-                    Text("chat.poll.multiple")
-                }
-                if poll?.closed == true {
-                    Text(verbatim: "·")
-                    Text("chat.poll.closed")
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            CellLastLine(footer: footer) { details }
         }
-        .frame(width: MediaFrame.width, alignment: .leading)
+        .frame(maxWidth: MediaFrame.cardWidth, alignment: .leading)
         .accessibilityElement(children: .contain)
+    }
+
+    private var details: some View {
+        HStack(spacing: 6) {
+            if let voters = poll?.results?.totalVoters {
+                Text("chat.poll.voters \(voters)")
+            }
+            if poll?.multipleChoice == true {
+                Text(verbatim: "·")
+                Text("chat.poll.multiple")
+            }
+            if poll?.closed == true {
+                Text(verbatim: "·")
+                Text("chat.poll.closed")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(Color.bubbleMeta)
     }
 }
 
@@ -66,7 +71,7 @@ private struct PollRowView: View {
                 if row.voters != nil {
                     Text(row.fraction, format: .percent.precision(.fractionLength(0)))
                         .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.bubbleMeta)
                 }
             }
             ProgressView(value: row.fraction)

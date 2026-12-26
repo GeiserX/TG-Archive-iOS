@@ -7,12 +7,16 @@ struct AvatarView: View {
     let title: String
     /// Picks the initials' colour, stable across launches.
     let seed: String
-    @ScaledMetric(relativeTo: .body) private var scaledSize: CGFloat = 52
+    @ScaledMetric private var scaledSize: CGFloat
+    private let largest: CGFloat
     /// Grows with Dynamic Type, but stops before it crowds the text at the accessibility sizes.
-    private var size: CGFloat { min(scaledSize, 80) }
+    private var size: CGFloat { min(scaledSize, largest) }
     @Environment(\.displayScale) private var displayScale
 
-    init(endpoint: Endpoint?, title: String, seed: String) {
+    /// `size` is the size at the default text size; a bar, which never grows, passes the same `largest`.
+    init(endpoint: Endpoint?, title: String, seed: String, size: CGFloat = 52, largest: CGFloat = 80) {
+        _scaledSize = ScaledMetric(wrappedValue: size, relativeTo: .body)
+        self.largest = largest
         self.endpoint = endpoint
         self.title = title
         self.seed = seed
@@ -43,7 +47,7 @@ struct AvatarView: View {
 
     private var initials: some View {
         Circle()
-            .fill(Self.color(for: seed).gradient)
+            .fill(Self.color(for: seed))
             .overlay {
                 Text(Self.initials(of: title))
                     .font(.system(size: size * 0.38, weight: .semibold, design: .rounded))
@@ -59,9 +63,6 @@ struct AvatarView: View {
         return letters.isEmpty ? "?" : letters.joined()
     }
 
-    /// Our own palette, never the messenger's blue; all of it keeps white initials readable in both modes.
-    private nonisolated static let palette: [Color] = [.red, .orange, .green, .teal, .indigo, .purple, .pink, .brown]
-
     /// FNV-1a over the bytes, so the colour does not change between launches as `hashValue` would.
     nonisolated static func paletteIndex(for seed: String) -> Int {
         var hash: UInt32 = 2_166_136_261
@@ -69,8 +70,12 @@ struct AvatarView: View {
             hash ^= UInt32(byte)
             hash = hash &* 16_777_619
         }
-        return Int(hash % UInt32(palette.count))
+        return Int(hash % UInt32(ArchiveColor.hues.count))
     }
 
-    static func color(for seed: String) -> Color { palette[paletteIndex(for: seed)] }
+    /// The colour under the initials.
+    static func color(for seed: String) -> Color { Color(uiColor: ArchiveColor.hues[paletteIndex(for: seed)].fill) }
+
+    /// The same hue, readable as text on a bubble.
+    static func nameColor(for seed: String) -> Color { Color(uiColor: ArchiveColor.hues[paletteIndex(for: seed)].name) }
 }

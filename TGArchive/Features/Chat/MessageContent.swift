@@ -3,7 +3,7 @@ import Foundation
 /// What a message shows besides its text, read from its media row and, for the kinds without a file, from
 /// `raw_data`. Pure, so the rules are tested without a view.
 enum MessageContent: Equatable, Sendable {
-    /// Text only, or a link preview (v1 shows the link in the text).
+    /// Text only, with or without a link preview (`LinkPreview`).
     case none
     case photo(MessageMedia)
     /// A video or an animation (GIF).
@@ -56,6 +56,28 @@ enum MessageContent: Equatable, Sendable {
         } else {
             self = .none
         }
+    }
+}
+
+/// The words of a link's preview, for a message without other media. Pure, like `MessageContent`.
+struct LinkPreview: Equatable, Sendable {
+    let site: String?
+    let title: String?
+    let description: String?
+    /// Nil when the address is not one a link in the text could open.
+    let url: URL?
+
+    /// Nil when there is nothing to read: a site name alone says less than the link in the text.
+    init?(_ message: Message) {
+        // Unlike a poll's, a preview's snapshot is always whole, so it replaces the first capture.
+        guard MessageContent(message) == .none,
+              let page = message.snapshots?.preview?.payload ?? message.rawData?.webpage
+        else { return nil }
+        site = page.siteName?.nonBlank
+        title = page.title?.nonBlank
+        description = page.description?.nonBlank
+        url = page.url.flatMap(EntityText.link)
+        if title == nil, description == nil { return nil }
     }
 }
 

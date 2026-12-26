@@ -86,9 +86,14 @@ enum ArchiveDate {
         return era * 146_097 + dayOfEra - 719_468
     }
 
-    /// How a cursor date goes back to the server: UTC with a `Z`, whole seconds, as Telegram dates are.
+    /// How a cursor date goes back to the server: UTC with a `Z`. Telegram dates are whole seconds, but an import can
+    /// have a fraction. The server compares it exactly and writes six digits, so all six go back.
     static func format(_ date: Date) -> String {
-        date.formatted(Date.ISO8601FormatStyle(timeZone: .gmt))
+        let micros = Int((date.timeIntervalSince1970 * 1_000_000).rounded())
+        // Never negative, also before 1970.
+        let fraction = (micros % 1_000_000 + 1_000_000) % 1_000_000
+        let text = Date(timeIntervalSince1970: Double((micros - fraction) / 1_000_000)).formatted(Date.ISO8601FormatStyle(timeZone: .gmt))
+        return fraction == 0 ? text : text.dropLast() + String(format: ".%06dZ", fraction)
     }
 }
 

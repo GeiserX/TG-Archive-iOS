@@ -9,6 +9,7 @@ struct SignInView: View {
     @Environment(SessionStore.self) private var store
     @State private var model: SignInModel
     @FocusState private var focus: Field?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var formSize: CGSize?
     @State private var formViewportSize: CGSize?
     /// The Share Link field's height in whole points. A long token wraps and grows the field downwards.
@@ -44,7 +45,7 @@ struct SignInView: View {
             signInForm
                 .navigationTitle(Text("signin.title"))
                 .navigationBarTitleDisplayMode(.inline)
-                .errorBanner(model.error?.message)
+                .errorBanner(model.error?.message, retry: retry)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(action: onChangeServer) { Text("signin.changeServer") }
@@ -106,7 +107,7 @@ struct SignInView: View {
 
             Section {
                 LabeledContent {
-                    Text(verbatim: server.host)
+                    Text(verbatim: server.hostAndPort)
                         .accessibilityIdentifier("signin.server")
                 } label: {
                     Text("signin.server")
@@ -149,6 +150,8 @@ struct SignInView: View {
 
     private var pinnedSubmit: some View {
         submitButton
+            // White on the dark appearance's pale accent reads at 1.9:1.
+            .foregroundStyle(model.canSubmit ? AnyShapeStyle(Color.onAccent) : AnyShapeStyle(.secondary))
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .padding(.horizontal, 16)
@@ -200,6 +203,13 @@ struct SignInView: View {
                 }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .submitLabel(.go)
+                // A field that wraps takes Return as a line break, so the break goes out again and signs in.
+                .onChange(of: model.token) { before, typed in
+                    guard SignInModel.isReturn(typed, in: before) else { return }
+                    model.token = before
+                    submit()
+                }
                 .lineLimit(1...4)
                 // Without it, a paste after a turn could size the field's row for the whole unwrapped token, and
                 // centring that tall row put the field behind the navigation bar.
@@ -216,8 +226,10 @@ struct SignInView: View {
 
     /// The password, hidden unless the user shows it, with a paste button beside it. A long press inside a
     /// secure field does not always offer Paste, and a hidden paste cannot be checked.
+    /// At accessibility sizes the buttons go under the field, which needs the whole width.
     private var passwordRow: some View {
-        HStack {
+        let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing)) : AnyLayout(HStackLayout())
+        return row {
             Group {
                 if model.revealsPassword {
                     TextField(text: $model.password, prompt: Text("signin.password")) {
@@ -237,24 +249,29 @@ struct SignInView: View {
             .onSubmit(submit)
             .accessibilityIdentifier("signin.password")
 
-            Button {
-                let wasFocused = focus == .password
-                model.revealsPassword.toggle()
-                // Swapping the field drops the keyboard; put it back where it was.
-                if wasFocused { focus = .password }
-            } label: {
-                Image(systemName: model.revealsPassword ? "eye.slash" : "eye")
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(Text(model.revealsPassword ? "signin.password.hide" : "signin.password.show"))
-            .accessibilityIdentifier("signin.password.reveal")
+            HStack {
+                ClearButton(text: $model.password)
+                    .accessibilityIdentifier("signin.password.clear")
 
-            PasteButton(payloadType: String.self) { strings in
-                Task { @MainActor in model.pastePassword(strings) }
+                Button {
+                    let wasFocused = focus == .password
+                    model.revealsPassword.toggle()
+                    // Swapping the field drops the keyboard; put it back where it was.
+                    if wasFocused { focus = .password }
+                } label: {
+                    Image(systemName: model.revealsPassword ? "eye.slash" : "eye")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(Text(model.revealsPassword ? "signin.password.hide" : "signin.password.show"))
+                .accessibilityIdentifier("signin.password.reveal")
+
+                PasteButton(payloadType: String.self) { strings in
+                    Task { @MainActor in model.pastePassword(strings) }
+                }
+                .labelStyle(.iconOnly)
+                .buttonBorderShape(.capsule)
+                .accessibilityIdentifier("signin.password.paste")
             }
-            .labelStyle(.iconOnly)
-            .buttonBorderShape(.capsule)
-            .accessibilityIdentifier("signin.password.paste")
         }
     }
 
@@ -265,6 +282,14 @@ struct SignInView: View {
         case .ended: return String(localized: "api.error.unauthorized")
         case nil:
             return store.lastSignOutWasLocalOnly ? String(localized: "signin.notice.localSignOut") : nil
+        }
+    }
+
+    private var retry: (() async -> Void)? {
+        guard model.error?.canRetry == true, model.canSubmit else { return nil }
+        return {
+            focus = nil
+            await model.submit(using: store, retrying: true)
         }
     }
 

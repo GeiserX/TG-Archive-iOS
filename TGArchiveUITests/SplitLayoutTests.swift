@@ -5,6 +5,9 @@ import Vision
 /// iPad only: CI and scripts/mini-test.sh run it on an iPad simulator and leave it out on an iPhone. An
 /// iPhone-only build runs on an iPad in a phone-sized window, and every test here fails there.
 final class SplitLayoutTests: DemoTestCase {
+    /// Whether the search field had the keyboard, at each step of the last row opened.
+    private var focusTrace: [String] = []
+
     override func setUpWithError() throws {
         try super.setUpWithError()
         XCUIDevice.shared.orientation = .portrait
@@ -73,22 +76,38 @@ final class SplitLayoutTests: DemoTestCase {
     func testOpeningAnotherChatReplacesTheDetail() throws {
         startDemo()
         openChat(titled: "Juniper")
-        let juniper = Set(identifiers(prefixed: "message."))
+        let juniper = Set(try identifiers(prefixed: "message."))
         XCTAssertFalse(juniper.isEmpty)
 
         openChat(titled: "Weekend Hikers")
         XCTAssertTrue(app.navigationBars["Weekend Hikers"].waitForExistence(timeout: 10), "the detail kept its title")
         // The demo's chats have message ids of their own, so a message of both would be the old chat's.
         let deadline = Date().addingTimeInterval(10)
-        var shown = Set(identifiers(prefixed: "message."))
+        var shown = Set(try identifiers(prefixed: "message."))
         while (shown.isEmpty || !shown.isDisjoint(with: juniper)) && Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-            shown = Set(identifiers(prefixed: "message."))
+            shown = Set(try identifiers(prefixed: "message."))
         }
         XCTAssertFalse(shown.isEmpty, "Weekend Hikers shows no message")
         XCTAssertTrue(shown.isDisjoint(with: juniper), "the detail still shows Juniper's messages")
         XCTAssertTrue(chatRow("Weekend Hikers").isSelected, "the new chat's row is not marked as selected")
         XCTAssertFalse(chatRow("Juniper").isSelected, "the old chat's row is still marked as selected")
+    }
+
+    /// Tapping the open chat's row again leaves the list where it is. The sidebar once kept that push for itself
+    /// and showed the chat twice, side by side.
+    func testTappingTheOpenChatAgainKeepsTheList() throws {
+        startDemo()
+        openChat(titled: "Weekend Hikers")
+        for tap in 1...2 {
+            chatRow("Weekend Hikers").tap()
+            // A push takes a moment, and the list is still there while it runs.
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            XCTAssertTrue(chatRow("Juniper").isHittable, "the chat covered the list after tap \(tap)")
+            XCTAssertEqual(app.navigationBars.matching(identifier: "Weekend Hikers").count, 1, "the chat shows twice")
+        }
+        openChat(titled: "Juniper")
+        XCTAssertTrue(app.navigationBars["Juniper Vale"].waitForExistence(timeout: 10), "another chat did not open")
     }
 
     /// A photo stays open in the viewer while the iPad turns. The thread swaps its scroll view when its width
@@ -107,17 +126,88 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(chatRow("Weekend Hikers").waitForExistence(timeout: 10))
     }
 
-    /// A search hit opens beside the results, at its message, and stays there when the window changes width.
+    /// A search hit opens beside the results, at its message, and stays there when the window changes width. The
+    /// keyboard closes for it, and the search stays as it was: the field opens it again, and another hit closes it.
     func testSearchHitOpensBesideTheResults() throws {
-        let (hit, anchor) = try openSearchHit()
-        XCTAssertTrue(becomesCentred(anchor),
-                      "\(anchor.identifier) is not in the middle of the thread: \(placement(of: anchor))")
+        // Without Return, which closes the keyboard by itself.
+        let (hit, first) = try openSearchHit(typing: "trailhead")
+        XCTAssertTrue(becomesCentred(first),
+                      "\(first.identifier) is not in the middle of the thread: \(placement(of: first))")
+        assertKeyboardClosed(after: hit)
         XCTAssertTrue(hit.isHittable, "the results left the screen when the hit opened")
+        let field = app.searchFields.firstMatch
+        XCTAssertEqual(field.value as? String, "trailhead", "the search lost its word")
+
+        field.tap()
+        XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard any more")
+        // The next hit in the same chat: a new thread at another message.
+        let chat = hit.identifier.split(separator: ".").dropLast().joined(separator: ".")
+        let second = elements(prefixed: chat + ".").element(boundBy: 1)
+        let secondMessage = try open(second)
+        XCTAssertTrue(becomesCentred(secondMessage),
+                      "\(secondMessage.identifier) is not in the middle of the thread: \(placement(of: secondMessage))")
+        assertKeyboardClosed(after: second)
+        XCTAssertTrue(second.isSelected, "the open hit's row is not marked as selected")
+        XCTAssertFalse(hit.isSelected, "the first hit's row is still marked as selected")
+
+        let anchor = try open(hit)
+        XCTAssertTrue(becomesCentred(anchor),
+                      "\(anchor.identifier) is not in the middle on its second visit: \(placement(of: anchor))")
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             rotate(to: orientation)
             XCTAssertTrue(becomesCentred(anchor),
                           "\(anchor.identifier) is not in the middle after turning the iPad: \(placement(of: anchor))")
         }
+    }
+
+    /// A chat opened from the filtered list closes the keyboard, the first time and when it is open already. The word and
+    /// the filtered list stay. A forum opens in the sidebar, and the keyboard does not come back with the list after it.
+    func testChatFromTheFilteredListClosesTheKeyboard() throws {
+        startDemo()
+        let rows = elements(prefixed: "chat.row.")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(rows.count, 1)
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        // Without Return, which closes the keyboard by itself.
+        // Weekend Hikers and the forum Maker Space.
+        field.typeText("ke")
+        let filtered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: rows)
+        XCTAssertEqual(XCTWaiter().wait(for: [filtered], timeout: 15), .completed, "the list is not filtered")
+
+        let row = chatRow("Weekend Hikers")
+        let message = elements(prefixed: "message.").firstMatch
+        for visit in ["the first time", "when it is open already"] {
+            XCTAssertTrue(hasFocus(field), "the search field has no keyboard to close, \(visit)")
+            tap(row, toShow: message)
+            XCTAssertTrue(app.navigationBars["Weekend Hikers"].waitForExistence(timeout: 10), "the chat did not open")
+            assertKeyboardClosed(after: row)
+            XCTAssertTrue(row.isHittable, "the chat covers the list, \(visit)")
+            XCTAssertTrue(row.isSelected, "the open chat's row is not marked as selected, \(visit)")
+            XCTAssertEqual(rows.count, 2, "the list lost its filter, \(visit)")
+            XCTAssertEqual(row.elementType, .button, "VoiceOver does not read the row as a button, \(visit)")
+            XCTAssertEqual(field.value as? String, "ke", "the search lost its word, \(visit)")
+            field.tap()
+        }
+        XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard any more")
+
+        tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
+        try goBackInTheSidebar(from: "Maker Space")
+        assertKeyboardStaysClosed()
+        XCTAssertEqual(rows.count, 2, "the list lost its filter after the forum")
+        XCTAssertEqual(field.value as? String, "ke", "the search lost its word after the forum")
+        field.tap()
+        XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard after the forum")
+
+        // Return closes the keyboard, so nothing gives it back, and the next tap in the field is the user's.
+        field.typeText("\n")
+        XCTAssertFalse(searchGetsFocus(), "Return did not close the keyboard")
+        tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
+        try goBackInTheSidebar(from: "Maker Space")
+        assertKeyboardStaysClosed()
+        field.tap()
+        XCTAssertTrue(hasFocus(field), "a tap in the search field does not open a keyboard that the user had closed")
     }
 
     /// Turning the iPad again and again with a thread open never freezes the app. A lazy stack that rewrapped its
@@ -134,8 +224,7 @@ final class SplitLayoutTests: DemoTestCase {
 
     /// Forms keep a readable width on a wide screen instead of running edge to edge.
     func testFormsKeepAReadableWidth() throws {
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let app = XCUIApplication.english()
         self.app = app
         app.launch()
         app.signOutIfSignedIn()
@@ -218,22 +307,81 @@ final class SplitLayoutTests: DemoTestCase {
 
     /// Searches the demo for "trailhead" and opens the first hit beside the results. Returns the hit's row and its
     /// message in the thread.
-    private func openSearchHit() throws -> (hit: XCUIElement, message: XCUIElement) {
+    private func openSearchHit(typing text: String = "trailhead\n") throws -> (hit: XCUIElement, message: XCUIElement) {
         startDemo()
         tab(1).tap()
         XCTAssertTrue(element("search.detail.empty").waitForExistence(timeout: 10), "no empty detail beside search")
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
-        field.typeText("trailhead\n")
+        field.typeText(text)
         let hit = elements(prefixed: "search.row.").firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 10), "the demo search found nothing")
+        // Return closes the keyboard by itself.
+        if !text.hasSuffix("\n") { XCTAssertTrue(hasFocus(field), "the search field has no keyboard to close") }
+        return (hit, try open(hit))
+    }
+
+    /// Taps a hit and returns its message in the thread.
+    private func open(_ hit: XCUIElement) throws -> XCUIElement {
         // search.row.<chat ref>.<message id>; a ref never holds a dot.
         let messageID = try XCTUnwrap(hit.identifier.split(separator: ".").last)
-        hit.tap()
         let message = element("message.\(messageID)")
-        XCTAssertTrue(message.waitForExistence(timeout: 10), "the hit did not open")
-        return (hit, message)
+        tap(hit, toShow: message)
+        return message
+    }
+
+    /// False also where no search field shows, as beside a forum's topics.
+    private var searchHasFocus: Bool {
+        let field = app.searchFields.firstMatch
+        return field.exists && hasFocus(field)
+    }
+
+    /// Taps a row and waits for what it opens: a message, or a forum's topic. Notes whether the search field has the
+    /// keyboard on the way.
+    private func tap(_ row: XCUIElement, toShow opened: XCUIElement, line: UInt = #line) {
+        focusTrace = ["before the tap: \(searchHasFocus)"]
+        row.tap()
+        focusTrace.append("after it: \(searchHasFocus)")
+        XCTAssertTrue(opened.waitForExistence(timeout: 10), "the row opened nothing", line: line)
+        focusTrace.append("on what it opened: \(searchHasFocus)")
+    }
+
+    /// Checks that the field has let go of the keyboard. The trace says which way it failed: false before a last
+    /// true means that iOS gave the focus back. True all along means that nothing closed it, or that the focus was back
+    /// before the first look. A row that is not selected means that the app did not take the tap as a chat that opened.
+    private func assertKeyboardClosed(after row: XCUIElement, line: UInt = #line) {
+        let isOpen = searchGetsFocus()
+        XCTAssertTrue(app.searchFields.firstMatch.exists, "the search field is gone", line: line)
+        XCTAssertFalse(isOpen, "the keyboard is open over the chat. Focus in the search field, "
+            + (focusTrace + ["at the check: \(isOpen)", "row selected: \(row.isSelected)"]).joined(separator: ", "),
+            line: line)
+    }
+
+    /// Whether the field has the keyboard now or gets it in the next 1.5 seconds: iOS can give the focus back late.
+    private func searchGetsFocus() -> Bool {
+        let deadline = Date().addingTimeInterval(1.5)
+        repeat {
+            if searchHasFocus { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        } while Date() < deadline
+        return searchHasFocus
+    }
+
+    private func goBackInTheSidebar(from title: String, line: UInt = #line) throws {
+        // The bar can hold the sidebar's button too; Back is the first from the left.
+        let bar = app.navigationBars[title]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "\(title) did not open in the sidebar", line: line)
+        try XCTUnwrap(bar.buttons.allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX }, "no Back button", line: line).tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 10), "Back did not leave \(title)", line: line)
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10), "Back did not return to the list", line: line)
+    }
+
+    /// Checks that the keyboard does not come back over the list.
+    private func assertKeyboardStaysClosed(line: UInt = #line) {
+        let isBack = searchGetsFocus()
+        XCTAssertFalse(isBack, "the keyboard came back over the list. Focus in the search field, "
+            + (focusTrace + ["after going back: \(isBack)"]).joined(separator: ", "), line: line)
     }
 
     private func chatRow(_ title: String) -> XCUIElement {
@@ -241,22 +389,28 @@ final class SplitLayoutTests: DemoTestCase {
     }
 
     /// The thread places its message again once the rows rewrap, so give it a moment. Centred means fully on
-    /// screen with its middle in the middle half of the thread, clear of the edges and the Jump to Latest button.
-    private func becomesCentred(_ message: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+    /// screen with its middle in the middle half of the thread, clear of the edges and the Jump to Latest button, and
+    /// at rest there: in the same place at two looks in a row.
+    private func becomesCentred(_ message: XCUIElement, timeout: TimeInterval = 10) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
+        var last: CGRect?
         repeat {
-            if isCentred(message) { return true }
+            let frame = message.exists ? centredFrame(of: message) : nil
+            // Asked last, and only of a message at rest in the middle: `isHittable` fails the test by itself, instead of
+            // answering false, for an element whose frame leaves nothing to tap, as while the thread still places it.
+            if let frame, frame == last, message.isHittable { return true }
+            last = frame
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         } while Date() < deadline
-        return isCentred(message)
+        return false
     }
 
-    private func isCentred(_ message: XCUIElement) -> Bool {
-        guard message.exists, message.isHittable else { return false }
+    private func centredFrame(of message: XCUIElement) -> CGRect? {
         let thread = threadFrame(of: message)
         let frame = message.frame
-        return frame.minY >= thread.minY && frame.maxY <= thread.maxY
+        let isCentred = !frame.isEmpty && frame.minY >= thread.minY && frame.maxY <= thread.maxY
             && frame.midY >= thread.minY + thread.height / 4 && frame.midY <= thread.maxY - thread.height / 4
+        return isCentred ? frame : nil
     }
 
     private func threadFrame(of message: XCUIElement) -> CGRect {

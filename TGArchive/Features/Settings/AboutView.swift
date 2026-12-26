@@ -18,10 +18,7 @@ struct AboutView: View {
         Form {
             Section {
                 VStack(spacing: 8) {
-                    Image(systemName: "archivebox")
-                        .font(.system(size: 40))
-                        .foregroundStyle(.tint)
-                        .accessibilityHidden(true)
+                    AppMark()
                     Text("app.name")
                         .font(.title2.bold())
                     Text("about.version \(Self.version)")

@@ -8,6 +8,7 @@ final class LaunchTests: XCTestCase {
     @MainActor
     func testLaunchShowsTheTitle() throws {
         let app = XCUIApplication()
+        app.keepLogOutOfTheTest()
         app.launch()
         // A session an earlier UI test run left behind opens the archive: end it, and relaunch to connect afresh.
         if app.signOutIfSignedIn() {

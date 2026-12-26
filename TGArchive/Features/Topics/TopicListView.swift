@@ -29,6 +29,7 @@ struct TopicListView: View {
             }
         }
         .listStyle(.plain)
+        .navigationLinkIndicatorVisibility(.hidden)
         .padScrollEdge()
         .overlay {
             if model.topics.isEmpty && model.error == nil {
@@ -66,27 +67,14 @@ struct TopicRow: View {
                 .frame(width: iconSize, height: iconSize)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(verbatim: Self.title(of: topic))
-                        .font(.headline)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                    if topic.isClosed {
-                        Image(systemName: "lock.fill")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel(Text("topics.closed"))
-                    }
-                    if topic.isPinned {
-                        Image(systemName: "pin.fill")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel(Text("topics.pinned"))
-                    }
-                    Spacer(minLength: 8)
-                    if let date = topic.lastMessageDate {
-                        Text(RelativeDate.string(for: date))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                if dynamicTypeSize.isAccessibilitySize {
+                    title
+                    date
+                } else {
+                    HStack(alignment: .firstTextBaseline) {
+                        title
+                        Spacer(minLength: 8)
+                        date
                     }
                 }
                 if let count = topic.messageCount {
@@ -99,6 +87,36 @@ struct TopicRow: View {
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("topic.row.\(topic.id)")
+    }
+
+    private var title: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(verbatim: Self.title(of: topic))
+                .font(.headline)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+            if topic.isClosed {
+                Image(systemName: "lock.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text("topics.closed"))
+            }
+            if topic.isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text("topics.pinned"))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var date: some View {
+        if let date = topic.lastMessageDate {
+            Text(RelativeDate.string(for: date))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
     }
 
     @ViewBuilder

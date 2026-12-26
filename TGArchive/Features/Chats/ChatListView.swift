@@ -5,6 +5,8 @@ struct ChatListView: View {
     let session: Session
     @State private var availability = ChatAvailability()
     @State private var navigation = ChatNavigation()
+    /// The iPhone's stack: Archived, a forum's topics, the open chat.
+    @State private var path: [Route] = []
 
     var body: some View {
         Group {
@@ -13,7 +15,7 @@ struct ChatListView: View {
                     ChatListScreen(session: session, archived: false)
                 }
             } else {
-                NavigationStack {
+                NavigationStack(path: $path) {
                     ChatListScreen(session: session, archived: false)
                         .chatRoutes(session: session)
                 }
@@ -45,10 +47,12 @@ struct ChatListScreen: View {
     let archived: Bool
     @Environment(SessionStore.self) private var store: SessionStore?
     @Environment(ChatAvailability.self) private var availability: ChatAvailability?
+    @Environment(\.knownChats) private var knownChats
     @State private var model: ChatListModel
     /// The last `ChatAvailability.generation` this screen acted on.
     @State private var seenGeneration: Int?
     @State private var search = ""
+    @FocusState private var isTyping: Bool
     @State private var folderID: Int?
 
     init(session: Session, archived: Bool) {
@@ -69,16 +73,12 @@ struct ChatListScreen: View {
             }
             if showsArchivedRow {
                 NavigationLink(value: Route.archived) {
-                    Label {
-                        Text("chats.archived \(model.archivedCount)")
-                    } icon: {
-                        Image(systemName: "archivebox")
-                    }
+                    ArchivedRow(count: model.archivedCount)
                 }
                 .accessibilityIdentifier("chats.archived")
             }
             ForEach(model.chats) { chat in
-                NavigationLink(value: route(for: chat)) {
+                ChatRowLink(route: route(for: chat), isTyping: $isTyping) {
                     ChatRow(chat: chat)
                 }
                 .selectedRow(route(for: chat))
@@ -91,16 +91,21 @@ struct ChatListScreen: View {
             }
         }
         .listStyle(.plain)
+        // The date ends each row; a chevron after it says nothing more.
+        .navigationLinkIndicatorVisibility(.hidden)
         .padScrollEdge()
         .overlay { emptyState }
         .navigationTitle(archived ? Text("chats.archived.title") : Text("chats.title"))
         .searchable(text: $search, prompt: Text("chats.search.prompt"))
+        .searchFocused($isTyping)
+        .closesKeyboardOnReturn()
         .toolbar {
             if !archived && !model.folders.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { folderMenu }
             }
         }
         .refreshable { await model.refresh() }
+        .onChange(of: model.chats) { _, chats in knownChats?.add(chats) }
         .task(id: query) {
             model.sessionEnded = { [weak store] client in await store?.sessionEnded(client) }
             // Typing waits for a pause; the first load and a folder change do not.
@@ -165,11 +170,29 @@ struct ChatListScreen: View {
     }
 }
 
-/// An error inside a list, with Retry. Only `.unauthorized` leaves the screen, and it never gets here.
+/// The way to the archived chats, its icon in the column of the avatars below.
+private struct ArchivedRow: View {
+    let count: Int
+    @ScaledMetric(relativeTo: .body) private var column: CGFloat = 52
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "archivebox")
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: min(column, 80))
+                .accessibilityHidden(true)
+            Text("chats.archived \(count)")
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// An error inside a list, with Retry when it can help. Only `.unauthorized` leaves the screen, and it never gets here.
 struct ErrorRow: View {
     let error: APIError
     let retry: () async -> Void
-    @State private var retrying = false
 
     var body: some View {
         // Retry lines up with the sentence, not with the icon.
@@ -180,14 +203,9 @@ struct ErrorRow: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(error.message)
                     .foregroundStyle(.secondary)
-                Button("list.retry") {
-                    retrying = true
-                    Task {
-                        await retry()
-                        retrying = false
-                    }
+                if error.canRetry {
+                    RetryButton(action: retry)
                 }
-                .disabled(retrying)
             }
         }
         .padding(.vertical, 4)

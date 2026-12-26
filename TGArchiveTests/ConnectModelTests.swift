@@ -74,6 +74,54 @@ struct ConnectModelTests {
         #expect(message != String(localized: "api.error.offline"))
     }
 
+    @Test("The server page says what to check when nothing answers there", arguments: [
+        (URLError.Code.cannotConnectToHost, "connect.error.offline"), (.cannotFindHost, "connect.error.offline"),
+        // A plain-http port answers https like this. It is no certificate.
+        (.secureConnectionFailed, "connect.error.offline"), (.timedOut, "connect.error.timedOut"),
+        (.serverCertificateUntrusted, "api.error.certificate"), (.serverCertificateHasBadDate, "api.error.certificate"),
+        (.notConnectedToInternet, "api.error.offline"),
+        (.appTransportSecurityRequiresSecureConnection, "api.error.httpsRequired"),
+    ])
+    func sentences(_ code: URLError.Code, _ key: String) {
+        #expect(SessionError.api(.transport(code)).connectMessage == Bundle.main.localizedString(forKey: key, value: nil, table: nil))
+    }
+
+    @Test("Away from the server page a lost connection does not blame the address, and an error is the server's own")
+    func otherSentences() {
+        for code in [URLError.Code.cannotConnectToHost, .cannotFindHost, .secureConnectionFailed, .networkConnectionLost] {
+            #expect(APIError.transport(code).message == String(localized: "api.error.offline"))
+        }
+        #expect(APIError.server(status: 502, detail: nil).message == String(localized: "api.error.server \(502)"))
+        #expect(APIError.server(status: 405, detail: nil).message == String(localized: "api.error.status \(405)"))
+    }
+
+    @Test("A local address typed without a scheme says to type http://, and is never tried over it", arguments: [
+        ("", URLError.Code.cannotConnectToHost, SessionError.nothingOverHTTPS),
+        ("", .secureConnectionFailed, .nothingOverHTTPS), ("", .timedOut, .nothingOverHTTPS),
+        ("", .serverCertificateUntrusted, .api(.transport(.serverCertificateUntrusted))),
+        ("https://", .cannotConnectToHost, .api(.transport(.cannotConnectToHost))),
+    ])
+    func guessedHTTPS(_ scheme: String, _ code: URLError.Code, _ expected: SessionError) async throws {
+        let server = MockServer(host: "nas-\(UUID().uuidString.lowercased())") { _ in .transportFailure(code) }
+        let model = ConnectModel(address: scheme + server.address.host)
+        #expect(!(await model.connect(using: FakeArchive.store(vault: vault))))
+        #expect(model.error == expected)
+        #expect(server.requests.count == 1)
+    }
+
+    @Test("Only an address iOS lets the app reach over plain http is local", arguments: [
+        ("nas", true), ("nas:8000", true), ("NAS.local", true), ("nas.local.", true), ("192.168.1.4:8000", true),
+        ("10.0.0.2", true), ("172.31.0.2", true), ("127.0.0.1", true), ("[fd00::1]", true), ("[::1]:8000", true),
+        ("172.32.0.2", false), ("100.64.0.9", false), ("8.8.8.8", false), ("nas.lan", false), ("nas.home.arpa", false),
+        ("archive.example.com", false), ("[2001:db8::1]", false),
+    ])
+    func local(_ typed: String, _ isLocal: Bool) throws {
+        let parsed = try #require(ServerAddress.parse(typed))
+        #expect(parsed.address.allowsPlainHTTP == isLocal)
+        #expect(!parsed.hasScheme)
+        #expect(try #require(ServerAddress.parse("HTTP://" + typed)).hasScheme)
+    }
+
     @Test("An open server goes straight to the archive")
     func anonymousServer() async throws {
         let server = MockServer { _ in .json(#"{"authenticated": false, "auth_required": false}"#) }

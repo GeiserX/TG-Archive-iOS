@@ -21,6 +21,8 @@ struct Chat: Decodable, Hashable, Sendable, Identifiable {
     @FlexBool var isArchived: Bool
     /// The archive's accounts that hold this chat; a shared channel is listed once with several.
     let accounts: [Int]?
+    /// How many people a group or a channel had at the last backup.
+    @Lenient var participantsCount: Int?
     /// Root-absolute path from the server; the app builds avatar URLs itself through `Endpoint.avatar(ref:)`.
     let avatarURL: String?
     /// When the archive first saw Telegram report the account behind this private chat deleted; it keeps
@@ -31,8 +33,18 @@ struct Chat: Decodable, Hashable, Sendable, Identifiable {
     var id: String { ref }
 
     private enum CodingKeys: String, CodingKey {
-        case ref, type, title, firstName, lastName, username, isForum, isArchived, accounts, accountDeletedAt, preview
+        case ref, type, title, firstName, lastName, username, isForum, isArchived, accounts, participantsCount
+        case accountDeletedAt, preview
         case avatarURL = "avatarUrl"
+    }
+}
+
+extension Chat {
+    /// What a search hit says of its chat.
+    init(_ hit: SearchChat) {
+        self.init(ref: hit.ref, type: hit.type, title: hit.title, firstName: hit.firstName, lastName: hit.lastName,
+                  username: hit.username, isForum: hit.isForum, isArchived: false, accounts: nil, participantsCount: nil,
+                  avatarURL: hit.avatarURL, accountDeletedAt: hit.accountDeletedAt, preview: nil)
     }
 }
 

@@ -51,10 +51,9 @@ final class StoreScreenshotTests: DemoTestCase {
         settle()
         shoot("thread")
         let photos = app.buttons.matching(NSPredicate(format: "label == 'Photo'"))
-        for _ in 0..<4 where firstHittable(photos) == nil {
-            app.scrollViews.firstMatch.swipeUp()
-        }
-        let photo = try XCTUnwrap(firstHittable(photos), "no photo after the poll")
+        func clearPhoto() -> XCUIElement? { photos.allElementsBoundByIndex.first { isClearOfTheBars($0) } }
+        for _ in 0..<8 where clearPhoto() == nil { dragThread(down: -0.3) }
+        let photo = try XCTUnwrap(clearPhoto(), "no photo clear of the bars after the poll")
 
         // The photo, full screen.
         photo.tap()

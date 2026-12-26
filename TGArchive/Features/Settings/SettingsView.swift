@@ -25,7 +25,7 @@ struct SettingsView: View {
                             if session.isDemo {
                                 Text("demo.server")
                             } else {
-                                Text(verbatim: stored.server.host)
+                                Text(verbatim: stored.server.hostAndPort)
                             }
                         }
                         .accessibilityIdentifier("settings.server")
@@ -158,9 +158,7 @@ struct SettingsView: View {
         .accessibilityIdentifier("settings.archive")
     }
 
-    private func reload() {
-        Task { @MainActor in await model.load(session, store: store) }
-    }
+    private func reload() async { await model.load(session, store: store) }
 
     private func clearCache() {
         Task { @MainActor in await model.clearCache(session, store: store) }
