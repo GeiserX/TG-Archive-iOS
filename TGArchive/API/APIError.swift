@@ -18,7 +18,7 @@ enum APIError: Error, Equatable, Sendable {
     case serverUnavailable(detail: String?)
     /// Any other status.
     case server(status: Int, detail: String?)
-    /// The address answers, but not as a Telegram-Archive server.
+    /// The address answers, but not as an Archive-TG server.
     case notAnArchiveServer
     /// No answer: offline, timed out, refused, blocked by App Transport Security, or cancelled.
     case transport(URLError.Code)

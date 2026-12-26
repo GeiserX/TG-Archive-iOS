@@ -15,8 +15,8 @@ struct ConnectView: View {
 
     private enum Row { case address, proceed }
 
-    static let serverDocs = URL(string: "https://github.com/GeiserX/Telegram-Archive")!
-    static let accessDocs = URL(string: "https://github.com/GeiserX/Telegram-Archive/blob/main/docs/viewer/access.md")!
+    static let serverDocs = URL(string: "https://github.com/GeiserX/Archive-TG")!
+    static let accessDocs = URL(string: "https://github.com/GeiserX/Archive-TG/blob/main/docs/viewer/access.md")!
 
     init(initialAddress: String = "", onCancel: (() -> Void)? = nil, onConnected: (() -> Void)? = nil) {
         _model = State(initialValue: ConnectModel(address: initialAddress))

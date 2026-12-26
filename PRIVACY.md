@@ -1,6 +1,6 @@
 # Privacy Policy: Archive TG for iOS
 
-Archive TG is a read-only reader for a Telegram-Archive server that you run yourself. The app asks only the server you enter for your archive, and sends nothing to the developer. The one other service it contacts by itself is Apple Maps, to draw the map of a location. It has no developer server, no accounts of its own, no ads, no analytics and no tracking, and we never sell or share data.
+Archive TG is a read-only reader for an Archive-TG server that you run yourself. The app asks only the server you enter for your archive, and sends nothing to the developer. The one other service it contacts by itself is Apple Maps, to draw the map of a location. It has no developer server, no accounts of its own, no ads, no analytics and no tracking, and we never sell or share data.
 
 ## What the app sends, and where
 
@@ -13,7 +13,7 @@ Archive TG is a read-only reader for a Telegram-Archive server that you run your
 ## What stays on your iPhone
 
 - **The session.** After you sign in, the server's session cookie is kept in the iOS Keychain, on this device only and never synced. Your password and share token are never stored.
-- **The last server address and username,** so the connect and sign-in screens can fill them in, and a marker that the app has run before. These are kept in the app's settings on this device.
+- **The last server address and username,** so the connect and sign-in screens can fill them in, a marker that the app has run before, and a random number for the current login. By that number the app knows an older login that it could not delete, and does not use it again. It goes when you sign out. These are kept in the app's settings on this device.
 - **A cache of media.** Photos, thumbnails and files you open are kept in the app's cache so they load faster. The app asks your server each time before it shows a cached copy. A picture that you saw since you opened the app can show at once, or stay on the screen, while the app asks again or your server does not answer. It goes if your server refuses it.
 
 When you sign out, the app removes the session, the cache and downloaded files from the iPhone, and asks your server to end the session. If iOS does not let the app delete the session from the Keychain, the app does not use it again and tries to delete it at the next start. The request to your server can fail too. If your server doesn't confirm it, the session may stay active there until it expires. That server's sign-in page says so until you close the app, sign in there again, or sign out of any server. The server address and username stay, and so do copies that you saved or shared outside the app. Settings also has Clear Cache.
@@ -26,6 +26,6 @@ Your server's owner decides who can sign in, what each login can see, and how lo
 
 ## Contact
 
-Questions and requests: https://github.com/GeiserX/TG-Archive-iOS/issues
+Questions and requests: https://github.com/GeiserX/Archive-TG-iOS/issues
 
 Last updated: December 2026.
