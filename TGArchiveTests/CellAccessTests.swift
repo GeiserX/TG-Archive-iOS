@@ -156,6 +156,59 @@ struct CellAccessTests {
         playback.stop()
     }
 
+    /// Posted from another thread, a failure waits for the main queue, and there the player can be another one by then.
+    @Test("A failure of an old voice note that arrives late leaves the new one alone")
+    func lateFailure() async throws {
+        let (playback, player, client, tap, ended) = try await playing()
+        nonisolated(unsafe) let item = player.currentItem
+        let error = NSError(domain: NSURLErrorDomain, code: URLError.Code.userAuthenticationRequired.rawValue)
+        let arrived = Counter()
+        let probe = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification,
+                                                           object: item, queue: .main) { _ in
+            MainActor.assumeIsolated { arrived.count += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(probe) }
+        Thread.detachNewThread {
+            NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: item,
+                                            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: error])
+        }
+        // The main thread is busy, so the blocks are in its queue, and the row starts anew before they run.
+        usleep(300_000)
+        #expect(arrived.count == 0)
+        playback.stop()
+        tap()
+        for _ in 0..<1000 where playback.state == .loading || arrived.count == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(arrived.count == 1 && playback.state == .playing, "the new one is \(playback.state)")
+        #expect(ended.count == 0)
+        withExtendedLifetime(client) {}
+        playback.stop()
+    }
+
+    @Test("A voice note does not go on or play again during a pause that the server asked for, and keeps its place", arguments: [true, false])
+    func resumesLater(hasEnded: Bool) async throws {
+        let (playback, player, client, tap, _) = try await playing()
+        if hasEnded {
+            NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+            player.pause()
+            #expect(playback.state == .idle)
+        } else {
+            tap()
+            #expect(playback.state == .paused)
+        }
+        // Another file of the same route got it.
+        let endpoint = Endpoint.media(ref: "r", key: "1_document", version: nil)
+        let answer = try #require(HTTPURLResponse(url: DemoArchive.address.baseURL, statusCode: 503, httpVersion: nil,
+                                                  headerFields: ["Retry-After": "1"]))
+        _ = client.error(for: answer, body: Data(), from: endpoint)
+        let until = try #require(client.hold(on: endpoint)?.retryAt)
+        tap()
+        #expect(playback.state == .failed && player.timeControlStatus == .paused, "it plays")
+        try await Task.sleep(until: until + .milliseconds(20))
+        tap()
+        #expect(playback.state == .playing && player.timeControlStatus == .playing, "it does not go on with its player")
+        playback.stop()
+    }
+
     /// A player that says what iOS would, without a sound.
     private final class ToldPlayer: AVPlayer, @unchecked Sendable {
         private var told = AVPlayer.TimeControlStatus.paused
@@ -171,7 +224,7 @@ struct CellAccessTests {
         }
     }
 
-    private func playing() async throws -> (AudioPlayback, ToldPlayer, tap: () -> Void, ended: Counter) {
+    private func playing() async throws -> (AudioPlayback, ToldPlayer, client: APIClient, tap: () -> Void, ended: Counter) {
         var player: ToldPlayer?
         let playback = AudioPlayback {
             player = ToldPlayer(playerItem: $0)
@@ -187,12 +240,12 @@ struct CellAccessTests {
         tap()
         for _ in 0..<1000 where playback.state == .loading { try await Task.sleep(for: .milliseconds(10)) }
         #expect(playback.state == .playing)
-        return (playback, try #require(player), tap, ended)
+        return (playback, try #require(player), client, tap, ended)
     }
 
     @Test("A pause from outside shows Play, and one tap goes on; waiting for data is no pause")
     func pausedFromOutside() async throws {
-        let (playback, player, tap, _) = try await playing()
+        let (playback, player, _, tap, _) = try await playing()
         player.tell(.waitingToPlayAtSpecifiedRate, rate: 1)
         try await Task.sleep(for: .milliseconds(200))
         #expect(playback.state == .playing, "buffering counts as a pause")
@@ -208,7 +261,7 @@ struct CellAccessTests {
     @Test("A login that ends in the middle of a voice note ends the session once, as at the start; another failure does not",
           arguments: [URLError.Code.userAuthenticationRequired, .timedOut])
     func endsInTheMiddle(_ code: URLError.Code) async throws {
-        let (playback, player, _, ended) = try await playing()
+        let (playback, player, _, _, ended) = try await playing()
         let error = NSError(domain: AVFoundationErrorDomain, code: AVError.Code.unknown.rawValue,
                             userInfo: [NSUnderlyingErrorKey: URLError(code) as NSError])
         for _ in 0..<2 {
@@ -236,7 +289,7 @@ struct CellAccessTests {
                 #"{"question": "?", "answers": [\#(answers)], "results": {"total_voters": -1, "results": [\#(results)]}}"#.utf8)).rows
         }
         let huge = try poll([largest, largest])
-        #expect(huge.allSatisfy { (0...1).contains($0.fraction) } && huge.map(\.voters) == [largest, largest])
+        #expect(huge.map(\.fraction) == [0.5, 0.5] && huge.map(\.voters) == [largest, largest])
         let mixed = try poll([-3, 1, 3])
         #expect(mixed.map(\.voters) == [nil, 1, 3] && mixed.map(\.fraction) == [0, 0.25, 0.75])
     }

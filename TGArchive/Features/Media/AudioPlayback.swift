@@ -68,13 +68,19 @@ final class AudioPlayback {
     /// Play from the start or where it paused, or pause. `unauthorized` runs when the server answers 401.
     func toggle(_ endpoint: Endpoint, client: APIClient, knownDuration: Double?,
                 unauthorized: @escaping @MainActor () async -> Void = {}) {
+        // AVFoundation knows nothing of a pause that the server asked for, so nothing starts meanwhile. A player that is
+        // there stays, and goes on from its place later.
+        if !isActive, client.hold(on: endpoint) != nil {
+            state = .failed
+            return
+        }
         switch state {
         case .playing, .loading:
             pause()
         case .paused:
             resume()
-        case .idle where player != nil:
-            // Played to its end, and back at the start.
+        case .idle where player != nil, .failed where player != nil:
+            // Played to its end and back at the start, or kept during a pause of the server.
             resume()
         case .idle, .unsupported, .failed:
             start(endpoint, client: client, knownDuration: knownDuration, unauthorized: unauthorized)
@@ -111,11 +117,6 @@ final class AudioPlayback {
     private func start(_ endpoint: Endpoint, client: APIClient, knownDuration: Double?,
                        unauthorized: @escaping @MainActor () async -> Void) {
         stop()
-        // AVFoundation knows nothing of a pause that the server asked for, so the app does not start it meanwhile.
-        guard client.hold(on: endpoint) == nil else {
-            state = .failed
-            return
-        }
         self.unauthorized = unauthorized
         Self.takeOver(self)
         state = .loading
