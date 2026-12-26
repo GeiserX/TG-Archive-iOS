@@ -37,15 +37,16 @@ struct RemoteImage<Content: View, Placeholder: View>: View {
 
     var body: some View {
         let turns = loader?.avatars.turns(of: endpoint) ?? .init()
+        let current = loaded.flatMap { $0.endpoint == endpoint && $0.refusals == turns.refusals ? $0.image : nil }
+        let image = current ?? loader?.shownAvatar(endpoint)
         Group {
-            if let loaded, loaded.endpoint == endpoint, loaded.refusals == turns.refusals {
-                content(Image(uiImage: loaded.image))
-            } else if let shown = loader?.shownAvatar(endpoint) {
-                content(Image(uiImage: shown))
+            if let image {
+                content(Image(uiImage: image))
             } else {
                 placeholder(failure)
             }
         }
+        .reportsPicture(isDrawn: image != nil)
         .task(id: Load(id: endpoint, maxPixelSize: maxPixelSize, returns: turns.returns)) {
             failure = nil
             guard let loader else { return }
@@ -97,6 +98,8 @@ struct PhotoImage: View {
     @Environment(SessionStore.self) private var store: SessionStore?
     @State private var loaded: (key: String, image: UIImage)?
     @State private var failure: MediaFailure?
+    /// The thumbnail and, where the cell needs it, the original.
+    @State private var isComplete = false
 
     /// With the version: an edit can put another file under the same key, and the old picture must go.
     private var id: String { "\(ref)/\(media.key)/\(media.version ?? "")" }
@@ -110,8 +113,10 @@ struct PhotoImage: View {
                     .preference(key: ShowsStatusWords.self, value: failure != nil)
             }
         }
+        .reportsPicture(isDrawn: loaded?.key == id && isComplete)
         .task(id: Load(id: id, maxPixelSize: maxPixelSize)) {
             failure = nil
+            isComplete = false
             guard let store, case let .ready(session) = store.phase else { return }
             do {
                 try await MediaLoader.current(for: session, in: store)
@@ -121,6 +126,7 @@ struct PhotoImage: View {
                         let sharper = loaded.map { $0.key == id && $0.image.longSide > image.longSide } ?? false
                         if !Task.isCancelled, !sharper { loaded = (id, image) }
                     }
+                isComplete = !Task.isCancelled
             } catch {
                 let mapped = error as? MediaFailure ?? .failed(APIError.from(transport: error))
                 guard !mapped.isCancellation, !Task.isCancelled else { return }

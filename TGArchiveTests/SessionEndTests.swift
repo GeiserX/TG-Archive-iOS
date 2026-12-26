@@ -365,6 +365,35 @@ struct SessionEndTests {
         store.files.wipe()
     }
 
+    @Test("Another server and the demo start without the files of a login that the Keychain did not let the app read",
+          arguments: [true, false])
+    func unreadableThenReplaced(byTheDemo: Bool) async throws {
+        let server = MockServer { _ in Self.check }
+        let (vault, defaults) = moody(server, isInstalled: true)
+        defaults.set(try #require(vault.slot.stored).id, forKey: "currentLogin")
+        vault.refuses.withLock { $0 = (true, true) }
+        let cache = MockServer.cache()
+        let store = SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(), cache: cache,
+                                 files: FakeArchive.files())
+        let file = try leaveAFile(in: store.files)
+        let old = URLRequest(url: server.address.baseURL.appending(path: "media/r/1"))
+        let answer = HTTPURLResponse(url: old.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+        cache.storeCachedResponse(CachedURLResponse(response: answer, data: Data([1])), for: old)
+        await store.restore()
+        #expect(FileManager.default.fileExists(atPath: file) && cache.cachedResponse(for: old) != nil, "the launch wiped them")
+
+        if byTheDemo { try await store.startDemo() } else { try await store.connect(MockServer { _ in Self.check }.address.baseURL.absoluteString) }
+        #expect(!FileManager.default.fileExists(atPath: file))
+        #expect(cache.cachedResponse(for: old) == nil)
+
+        // The login is still in the Keychain, and does not come back once that can be read.
+        #expect(vault.slot.stored != nil)
+        vault.refuses.withLock { $0 = (false, false) }
+        #expect(await launch(vault, defaults).phase == .connect)
+        #expect(vault.slot.stored == nil)
+        #expect(server.requests.isEmpty, "the old login was used again")
+    }
+
     @Test("A launch with a session keeps its files")
     func filesStay() async throws {
         let server = MockServer { _ in Self.check }

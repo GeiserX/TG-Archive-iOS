@@ -17,4 +17,14 @@ struct ClearButtonTests {
         let area = try #require(screen.element(label)).accessibilityFrame
         #expect(area.width >= 44 && area.height >= 44, "the touch area is \(area)")
     }
+
+    @Test("It empties the field and gives it the cursor")
+    func clears() async throws {
+        var text = "x", focused = 0
+        let screen = try HostedScreen(ClearButton(text: Binding { text } set: { text = $0 }) { focused += 1 })
+        let label = String(localized: "field.clear")
+        #expect(await screen.wait { $0.element(label) != nil })
+        #expect(try #require(screen.element(label)).accessibilityActivate())
+        #expect(text.isEmpty && focused == 1)
+    }
 }

@@ -33,7 +33,7 @@ enum MessageContent: Equatable, Sendable {
             case .document: self = .document(media)
             case .sticker: self = .sticker(StickerContent(media: media, emoji: raw?.sticker?.emoji))
             case .geo, .venue, .geoLive:
-                self = .location(LocationContent(kind: media.type, raw: raw, media: media))
+                self = .location(LocationContent(kind: media.type, raw: raw, media: media, sent: message.date))
             case .contact: self = .contact(raw?.contact)
             case .poll: self = .poll(Poll.newest(raw: raw?.poll, snapshot: message.snapshots?.poll?.payload))
             case .webpage: self = .none
@@ -48,7 +48,7 @@ enum MessageContent: Equatable, Sendable {
         } else if raw?.venue != nil {
             self = .location(LocationContent(kind: .venue, raw: raw, media: nil))
         } else if raw?.geoLive != nil {
-            self = .location(LocationContent(kind: .geoLive, raw: raw, media: nil))
+            self = .location(LocationContent(kind: .geoLive, raw: raw, media: nil, sent: message.date))
         } else if raw?.geo != nil {
             self = .location(LocationContent(kind: .geo, raw: raw, media: nil))
         } else if let contact = raw?.contact {
@@ -155,8 +155,11 @@ struct LocationContent: Equatable, Sendable {
     let mapPicture: MessageMedia?
     /// False for a row an older release archived with no payload, which has nothing to show.
     let hasDetails: Bool
+    /// When a live location was at the point. It stands still in an archive, so it must not read as the present place.
+    let positionDate: Date?
+    let sent: Date?
 
-    init(kind: MediaType, raw: RawData?, media: MessageMedia?) {
+    init(kind: MediaType, raw: RawData?, media: MessageMedia?, sent: Date? = nil) {
         self.kind = kind
         let venue = raw?.venue
         switch kind {
@@ -173,9 +176,20 @@ struct LocationContent: Equatable, Sendable {
             longitude = raw?.geo?.long
             hasDetails = raw?.geo != nil
         }
+        positionDate = kind == .geoLive ? raw?.geoLive?.at : nil
+        self.sent = kind == .geoLive ? sent : nil
         title = kind == .venue ? venue?.title?.nonBlank : nil
         address = kind == .venue ? venue?.address?.nonBlank : nil
         mapPicture = media?.url != nil && Self.isMapPicture(media?.fileName) ? media : nil
+    }
+
+    /// "Last position: 6 Oct 2026 at 18:14", or when the message was sent if the archive has no time for the position. Nil
+    /// for a place that never moved.
+    var liveText: String? {
+        guard kind == .geoLive else { return nil }
+        func text(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
+        if let positionDate { return String(localized: "chat.location.last \(text(positionDate))") }
+        return sent.map { String(localized: "chat.location.sent \(text($0))") } ?? String(localized: "preview.kind.liveLocation")
     }
 
     /// True for the file name the server gives a location's map picture.

@@ -132,18 +132,77 @@ final class StoreScreenshotTests: DemoTestCase {
         let forum = elements(prefixed: "chat.row.").matching(NSPredicate(format: "label CONTAINS 'Maker Space'"))
             .firstMatch
         XCTAssertTrue(forum.waitForExistence(timeout: 10), "no Maker Space forum")
+        // A tap while the tab still comes in can be lost, and a slow machine can need long for the topics.
+        settle()
         forum.tap()
+        settle()
         let topic = elements(prefixed: "topic.row.").firstMatch
-        XCTAssertTrue(topic.waitForExistence(timeout: 20), "Maker Space shows no topic")
+        XCTAssertTrue(topic.exists, "Maker Space shows no topic")
         topic.tap()
         XCTAssertTrue(elements(prefixed: "message.").firstMatch.waitForExistence(timeout: 20))
         settle()
         shoot("topics")
     }
 
-    /// Lets thumbnails and avatars arrive and animations end.
-    private func settle() {
-        RunLoop.current.run(until: Date().addingTimeInterval(2))
+    /// Waits until every photo, avatar and map on the screen is drawn and nothing moves, and fails when one does not come,
+    /// so that no picture with a gap reaches the store.
+    private func settle(file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(90)
+        var calmSince: Date?
+        var last: Data?
+        var missing = ""
+        repeat {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            missing = whatIsMissing()
+            let shot = XCUIScreen.main.screenshot().pngRepresentation
+            if !missing.isEmpty || shot != last { calmSince = nil } else if calmSince == nil { calmSince = Date() }
+            last = shot
+            if let calmSince, Date().timeIntervalSince(calmSince) >= 1 { return }
+        } while Date() < deadline
+        XCTFail("the screen is not complete after 90 s: \(missing.isEmpty ? "it still changes" : missing)", file: file, line: line)
+    }
+
+    /// Empty when the screen is complete.
+    private func whatIsMissing() -> String {
+        // The app counts its pictures in the identifier of its window (`reportsPicture`).
+        let prefix = "pictures.pending."
+        let window = app.windows.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
+        guard window.exists else { return "the app does not count its pictures" }
+        let pending = window.identifier.dropFirst(prefix.count)
+        if pending != "0" { return "\(pending) pictures" }
+        let screen = window.frame
+        // In one step: what goes away between a look for it and a question about it fails the test.
+        func frames(_ query: XCUIElementQuery) -> [CGRect] {
+            query.allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }
+        }
+        if frames(app.activityIndicators).contains(where: { $0.intersects(screen) }) {
+            return "a page"
+        }
+        // Only the live location has a map from Apple in the demo, and SwiftUI does not say when it is drawn. The empty grid
+        // has 22 colours, as has a map without its names and places, and a complete one has 36 or more.
+        for card in frames(elements(containing: "Last position")) where card.height > 100 {
+            var map = card
+            map.size.height = 140
+            if map.intersects(screen), colours(at: map) < 30 { return "a map" }
+        }
+        return ""
+    }
+
+    /// How many colours cover at least a thousandth of an area of the screen each, with 16 steps to a channel.
+    private func colours(at area: CGRect) -> Int {
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage else { return 0 }
+        let scale = CGFloat(screen.width) / app.frame.width
+        let pixels = area.intersection(app.frame).applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+        guard let image = screen.cropping(to: pixels) else { return 0 }
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
+            .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        var counts: [Int: Int] = [:]
+        for index in stride(from: 0, to: bytes.count, by: 4) {
+            counts[Int(bytes[index] >> 4) << 8 | Int(bytes[index + 1] >> 4) << 4 | Int(bytes[index + 2] >> 4), default: 0] += 1
+        }
+        return counts.values.count { $0 * 1000 >= image.width * image.height }
     }
 
     private func shoot(_ name: String) {

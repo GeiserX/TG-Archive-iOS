@@ -12,6 +12,8 @@ struct MessageRow: View {
     let topicID: Int?
     /// The message a search opened the thread at.
     let anchor: Int?
+    /// What our own messages leave free at their end.
+    var endRoom: CGFloat = 0
 
     static let runSpacing: CGFloat = 8
     static let joinedSpacing: CGFloat = 2
@@ -48,6 +50,7 @@ struct MessageRow: View {
                           topicID: topicID, anchor: anchor)
             if !row.first.isOutgoing { Spacer(minLength: 40) }
         }
+        .padding(.trailing, row.first.isOutgoing ? max(0, endRoom) : 0)
     }
 }
 
@@ -364,7 +367,8 @@ struct ReactionChips: View {
                     .foregroundStyle(Color.bubbleMeta)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .overlay(Capsule().strokeBorder(.quaternary))
+                    // A capsule on one line. On more, a capsule's ends would cut into them.
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.quaternary))
             }
         }
     }
@@ -471,7 +475,7 @@ struct SenderAvatar: View {
     }
 }
 
-/// Lays chips out in rows, wrapping to the next row when one does not fit.
+/// Lays chips out in rows, wrapping to the next row when one does not fit. One wider than a whole row wraps its words.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 4
 
@@ -487,12 +491,17 @@ struct FlowLayout: Layout {
         for row in arrange(subviews, width: bounds.width) {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = size(of: subviews[index], width: bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
             y += row.height + spacing
         }
+    }
+
+    private func size(of chip: LayoutSubview, width: CGFloat) -> CGSize {
+        let size = chip.sizeThatFits(.unspecified)
+        return size.width > width ? chip.sizeThatFits(ProposedViewSize(width: width, height: nil)) : size
     }
 
     private struct Row {
@@ -505,7 +514,7 @@ struct FlowLayout: Layout {
         var rows: [Row] = []
         var row = Row()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = size(of: subviews[index], width: width)
             let needed = row.indices.isEmpty ? size.width : row.width + spacing + size.width
             if needed > width, !row.indices.isEmpty {
                 rows.append(row)

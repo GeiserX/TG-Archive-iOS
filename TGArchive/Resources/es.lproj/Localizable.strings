@@ -17,7 +17,7 @@
 "api.error.httpsRequired" = "Los servidores remotos necesitan https. Pon tu servidor detrás de un proxy inverso con certificado.";
 "api.error.cancelled" = "Se ha cancelado la petición.";
 "api.error.timedOut" = "Tu servidor ha tardado demasiado en responder.";
-"api.error.certificate" = "Este dispositivo no confía en el certificado de tu servidor. Tu servidor necesita un certificado de una autoridad pública, como Let's Encrypt, o instala tu propia autoridad en este dispositivo.";
+"api.error.certificate" = "Este dispositivo no confía en el certificado de tu servidor. Usa un nombre de dominio con un certificado de una autoridad pública, como Let's Encrypt. Una dirección privada, como 192.168.x.x, no puede tener uno. O instala tu propia autoridad en este dispositivo.";
 "api.error.offline" = "No se puede conectar con tu servidor. Comprueba tu conexión y que tu servidor esté encendido.";
 "api.error.decoding" = "Tu servidor ha enviado una respuesta que esta versión no sabe leer.";
 
@@ -26,7 +26,7 @@
 "session.error.proxyAuthUnsupported" = "Esta versión no admite el inicio de sesión mediante proxy.";
 "session.error.busy" = "Ya se está iniciando sesión.";
 "session.error.wrongCredentials" = "Usuario o contraseña incorrectos.";
-"session.error.invalidLink" = "Este enlace no es válido, se ha revocado o ha caducado.";
+"session.error.invalidLink" = "Este enlace no es válido, se ha revocado o ha caducado. Pega el enlace completo o pide uno nuevo.";
 "session.error.otherServer" = "Este enlace es de otro servidor. Toca Otro servidor y pégalo allí.";
 
 /* The error banner (ErrorBanner). */
@@ -46,6 +46,7 @@
 "connect.paste.label" = "¿Tienes un enlace compartido?";
 "connect.paste.footer" = "Pega un enlace compartido para abrir el archivo al que da acceso, sin cuenta.";
 "connect.setup.docs" = "Cómo configurar el inicio de sesión en tu servidor";
+"connect.slow" = "Seguimos intentando conectar con tu servidor…";
 "connect.error.offline" = "Nada responde en esta dirección. Comprueba la dirección y su puerto, y que tu servidor esté encendido.";
 "connect.error.timedOut" = "Esta dirección ha tardado demasiado en responder. Comprueba la dirección y su puerto, y que tu servidor esté encendido.";
 "connect.error.noHTTPS" = "Nada responde por https en esta dirección. Si tu servidor usa http sin cifrar, escribe http:// delante.";
@@ -109,8 +110,10 @@
 "settings.clearCache" = "Borrar caché";
 "settings.clearCache.done" = "Caché borrada";
 "settings.clearCache.footer" = "Elimina las fotos y los archivos guardados en este dispositivo. Se vuelven a descargar al abrirlos.";
+"settings.clearCache.footer.kept" = "Elimina las fotos y los archivos guardados en este dispositivo.";
 "settings.about" = "Acerca de";
 "settings.signOut" = "Cerrar sesión";
+"settings.language.footer" = "Archive TG usa el idioma de este dispositivo. Para elegir otro solo para esta app, abre la app Ajustes › Apps › Archive TG › Idioma. ¿No aparece Idioma? Añade antes un segundo idioma en General › Idioma y región.";
 "settings.signOut.confirm.title" = "¿Cerrar sesión en este servidor?";
 "settings.signOut.confirm.message" = "Archive TG pide a tu servidor que cierre su sesión y elimina de este dispositivo tu inicio de sesión, su caché y las copias temporales de archivos. La dirección del servidor y el usuario se quedan para rellenarlos la próxima vez. Los archivos que guardaste en otro sitio se quedan donde los guardaste.";
 "settings.disconnect" = "Desconectar";
@@ -201,7 +204,7 @@
 "topics.messageCount %lld" = "^[%lld mensaje](inflect: true)";
 
 /* Image tiles when an image does not load. */
-"media.downloadsOff" = "Las descargas están desactivadas para este acceso";
+"media.downloadsOff" = "Las descargas están desactivadas para este acceso, así que esto no se puede abrir aquí";
 "media.missing" = "Sin vista previa";
 "media.heldBack" = "Toca para cargar";
 "media.failed" = "No se pudo cargar";
@@ -219,7 +222,7 @@
 "chat.linkPreview" = "Vista previa del enlace";
 "chat.service" = "Evento del chat";
 "chat.reaction.custom" = "Emoji personalizado";
-"chat.reactions.takenBack %lld" = "Retiradas: %lld";
+"chat.reactions.takenBack %lld" = "Reacciones retiradas: %lld";
 "chat.jumpToLatest" = "Ir al final";
 "chat.members %lld" = "^[%lld miembro](inflect: true)";
 "chat.subscribers %lld" = "^[%lld suscriptor](inflect: true)";
@@ -240,6 +243,8 @@
 "chat.media.filtered" = "No descargado (filtrado)";
 "chat.media.notDownloaded" = "Aún no descargado";
 "chat.media.detailsNotArchived" = "Detalles no archivados";
+"chat.location.last %@" = "Última posición: %@";
+"chat.location.sent %@" = "Ubicación en tiempo real enviada: %@";
 "chat.location.unavailable" = "Ubicación no disponible";
 "chat.location.openInMaps" = "Abrir en Mapas";
 

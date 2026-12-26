@@ -117,6 +117,9 @@ struct ChatView: View {
                                closeNotice: { model.forgetMissedAnchor() }, retry: retry)
         .navigationTitle(Text(verbatim: navigationTitle))
         .navigationBarTitleDisplayMode(.inline)
+        // Solid: words that went under the system's glass showed as a blurred ghost behind the title.
+        .toolbarBackground(Color.threadBackground, for: .navigationBar)
+        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 ChatHeader(title: navigationTitle, chat: chat, ref: model.ref,
@@ -187,9 +190,10 @@ struct ChatView: View {
                 }
                 ForEach(rows) { row in
                     MessageRow(row: row, context: context, showsSenders: model.showsSenders, topicID: model.topicID,
-                               anchor: model.anchor)
+                               anchor: model.anchor, endRoom: ReadableWidth.threadSide - 8 - sideMargin)
                         .onGeometryChange(for: OlderPagePin.Row?.self) { geometry in
-                            measuresAll || measured.contains(row.last.id) ? OlderPagePin.Row(message: row.last.id, in: geometry) : nil
+                            let place = OlderPagePin.Row(message: row.last.id, in: geometry)
+                            return measuresAll || place.isTall || measured.contains(row.last.id) ? place : nil
                         } action: { place in
                             pin.measure(row.last.id, at: place, layout: layoutID)
                         }
@@ -213,6 +217,7 @@ struct ChatView: View {
             .scrollTargetLayout()
             // On an iPad the bubbles keep to a centred column, so the two sides of a chat stay near each other.
             .frame(maxWidth: DeviceLayout.isPad ? ReadableWidth.thread : nil)
+            .padding(.horizontal, sideMargin)
             .frame(maxWidth: .infinity)
             .id(ThreadContentID())
         }
@@ -226,14 +231,29 @@ struct ChatView: View {
         .onChange(of: layout.scrollViewID) { pin.isResting = true }
     }
 
+    /// The iPad's margin beside the bubbles. An iPhone has none, so there our own messages end before the jump button.
+    private var sideMargin: CGFloat {
+        DeviceLayout.isPad ? ReadableWidth.threadMargin(container: layout.laidOutSize?.width ?? 0) : 0
+    }
+
+    /// In place of a message for a thread that rests at its newest one, where a chat opens: it stays there. In the middle
+    /// of a tall newest message, the message itself is kept as any other.
+    private static let newest = Int.max
+    private var restsAtNewest: Bool { !model.window.hasNewer && pin.look.isAtNewest }
+
     private var resizeTarget: Int? {
         // Before the first page is placed there is nothing to keep. Keep a search hit until the user scrolls
         // away from it, then keep the middle visible message.
         guard settled else { return nil }
+        let tall = pin.tallMessageInTheMiddle
         if let anchor = model.anchor, let row = rowID(of: anchor),
-           !userScrolled || visibleIDs.isEmpty || visibleIDs.contains(row) {
-            return anchor
+           !userScrolled || tall == nil && (visibleIDs.isEmpty || visibleIDs.contains(row)) {
+            return anchor == model.window.messages.last?.id && restsAtNewest ? Self.newest : anchor
         }
+        // The visible rows can still be those of the lazy stack's first guess then, and SwiftUI reports no others before a
+        // scroll.
+        if restsAtNewest { return Self.newest }
+        if let tall { return tall }
         return visibleIDs.isEmpty ? nil : visibleIDs[visibleIDs.count / 2]
     }
 
@@ -316,7 +336,12 @@ struct ChatView: View {
     /// middle, so its photos show above it.
     private func place(_ id: Int) async {
         for pass in 0..<8 where jump == nil {
-            scroll(to: id, pass: pass)
+            // The middle is out of the newest message's reach, and asking for it can leave a gap under it.
+            if id == Self.newest {
+                if let last = model.window.messages.last?.id { scroller?.scrollTo(rowID(of: last) ?? last, anchor: .bottom) }
+            } else {
+                scroll(to: id, pass: pass)
+            }
             try? await Task.sleep(for: .milliseconds(150))
             if Task.isCancelled { return }
         }
@@ -542,24 +567,27 @@ struct ChatView: View {
         }
     }
 
-    /// While newer messages are not loaded, and wherever the newest is more than a screen away. It can stand on a
-    /// message, so its ground lets no words through.
+    /// While newer messages are not loaded, and wherever the newest is more than a screen away. It stands
+    /// at the side that the bubbles leave free.
     @ViewBuilder
     private var jumpButton: some View {
         if settled && (model.window.hasNewer || isFarFromEnd) {
             Button {
                 jumpToLatest()
             } label: {
-                Label("chat.jumpToLatest", systemImage: "chevron.down")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Color.incomingBubble, in: Capsule())
-                    .overlay { Capsule().strokeBorder(Color.bubbleMeta.opacity(0.4)) }
-                    .contentShape(Capsule())
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 40, height: 40)
+                    .background(Color.incomingBubble, in: Circle())
+                    .overlay { Circle().strokeBorder(Color.bubbleMeta.opacity(0.4)) }
+                    // The 44 points that a finger needs.
+                    .padding(2)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .padding()
+            .padding(.trailing, 2)
+            .padding(.bottom, 14)
+            .accessibilityLabel(Text("chat.jumpToLatest"))
             .accessibilityIdentifier("chat.jumpToLatest")
         }
     }
@@ -632,6 +660,9 @@ final class OlderPagePin {
             return UnitPoint(x: 0.5, y: abs(free) < 1 ? 0 : (top + self.height - height) / free)
         }
 
+        /// More than twice as high as the view. Half of it is never in view, so SwiftUI does not report it as visible.
+        var isTall: Bool { height > 2 * viewHeight }
+
         /// Some of it is in view.
         var isOnScreen: Bool { top < viewHeight && top + height > 0 }
 
@@ -655,6 +686,8 @@ final class OlderPagePin {
         /// It can scroll no further up, or down, or is past that already. A thread shorter than the screen can do neither.
         var isAtTop = false
         var isAtEnd = false
+        /// The last message rests at the bottom, with or without the thread's padding of 8 points under it.
+        var isAtNewest = false
     }
 
     var look = Look()
@@ -698,6 +731,11 @@ final class OlderPagePin {
         return look.isAtEnd && highest > 1 ? .bottom : nil
     }
 
+    /// The tall message across the middle of the view.
+    var tallMessageInTheMiddle: Int? {
+        rows.values.first { $0.isTall && $0.top < $0.viewHeight / 2 && $0.top + $0.height > $0.viewHeight / 2 }?.message
+    }
+
     /// Some of the row is in view.
     func isOnScreen(_ message: Int) -> Bool {
         rows[message]?.isOnScreen ?? false
@@ -722,7 +760,8 @@ private extension OlderPagePin.Look {
         let top = -geometry.contentInsets.top
         let end = max(top, top + geometry.contentSize.height - geometry.containerSize.height)
         self.init(placement: placement, offset: geometry.contentOffset.y,
-                  isAtTop: geometry.contentOffset.y < top + 1, isAtEnd: geometry.contentOffset.y > end - 1)
+                  isAtTop: geometry.contentOffset.y < top + 1, isAtEnd: geometry.contentOffset.y > end - 1,
+                  isAtNewest: geometry.contentOffset.y > end - 9)
     }
 }
 

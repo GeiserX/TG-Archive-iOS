@@ -17,6 +17,14 @@ enum ReadableWidth {
     /// A thread's column of bubbles.
     static let thread: CGFloat = 760
 
+    /// The free side of a thread, at least: the jump button stands there and covers no words.
+    static let threadSide: CGFloat = 48
+
+    /// What a thread beside the chat list keeps free on each side on an iPad, as far as the bubbles keep a phone's width.
+    static func threadMargin(container: CGFloat) -> CGFloat {
+        min(threadSide, Swift.max(0, (container - 384) / 2))
+    }
+
     /// The margin on each side that keeps content of at most `max` points centred in `container`.
     static func inset(container: CGFloat, max: CGFloat) -> CGFloat {
         Swift.max(0, (container - max) / 2)

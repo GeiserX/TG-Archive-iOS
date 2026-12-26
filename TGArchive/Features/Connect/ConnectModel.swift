@@ -4,13 +4,24 @@ import Observation
 /// The connect screen's state: the address being typed and the result of probing it.
 @MainActor @Observable
 final class ConnectModel {
-    var address: String
+    /// An error or an answer is about the address it came for: an edit removes the one and calls off the other.
+    var address: String {
+        didSet {
+            guard address != oldValue else { return }
+            error = nil
+            probe?.cancel()
+        }
+    }
     private(set) var isConnecting = false
+    /// The server has not answered for a while, so the screen says that the app still tries.
+    private(set) var isSlow = false
+    private let slowAfter: Duration
     private(set) var error: SessionError?
     @ObservationIgnored private var probe: Task<Result<Void, SessionError>, Never>?
 
-    init(address: String = "") {
+    init(address: String = "", slowAfter: Duration = .seconds(5)) {
         self.address = address
+        self.slowAfter = slowAfter
     }
 
     var canConnect: Bool {
@@ -21,10 +32,21 @@ final class ConnectModel {
     var needsServerSetup: Bool { error == .setupRequired }
 
     /// Probes the address. True when the store moved on to sign-in or to the archive. A retry keeps the error until the
-    /// answer.
+    /// answer, or until the wait gets words of its own.
     @discardableResult
     func connect(using store: SessionStore, retrying: Bool = false) async -> Bool {
         guard canConnect else { return false }
+        let slow = Task {
+            try? await Task.sleep(for: slowAfter)
+            guard !Task.isCancelled else { return }
+            isSlow = true
+            // On a retry, the last error would stand beside the words that the app still tries.
+            error = nil
+        }
+        defer {
+            slow.cancel()
+            isSlow = false
+        }
         return await run(keepsError: retrying) { [address] () async throws(SessionError) in try await store.connect(address) }
     }
 

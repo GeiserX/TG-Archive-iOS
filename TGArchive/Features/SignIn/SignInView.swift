@@ -26,7 +26,7 @@ struct SignInView: View {
 
     /// The space the form's scroll view gives its content, in whole points: its size and the bottom inset the
     /// keyboard adds.
-    private struct FormViewport: Equatable {
+    struct FormViewport: Equatable {
         let width: Int
         let height: Int
         let bottomInset: Int
@@ -255,7 +255,7 @@ struct SignInView: View {
             .accessibilityIdentifier("signin.password")
 
             HStack {
-                ClearButton(text: $model.password)
+                ClearButton(text: $model.password) { focus = .password }
                     .accessibilityIdentifier("signin.password.clear")
 
                 Button {

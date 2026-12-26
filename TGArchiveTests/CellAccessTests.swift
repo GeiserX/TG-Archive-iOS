@@ -287,6 +287,20 @@ struct CellAccessTests {
         #expect(ended.count == (code == .userAuthenticationRequired ? 1 : 0))
     }
 
+    @Test("A reaction chip wider than its bubble wraps its words", arguments: ["en", "es"])
+    func wideChip(_ language: String) {
+        let removed = RemovedReaction(emoji: "👍", count: 1234, countBefore: nil, removedAt: nil, backAt: nil)
+        func size(in width: CGFloat) -> CGSize {
+            UIHostingController(rootView: ReactionChips(summary: ReactionSummary(reactions: nil, removed: [removed]))
+                .environment(\.locale, Locale(identifier: language)).environment(\.dynamicTypeSize, .accessibility5))
+                .sizeThatFits(in: CGSize(width: width, height: .infinity))
+        }
+        let line = size(in: 2000), wrapped = size(in: 200)
+        #expect(line.width > 200, "the chip is not wide")
+        #expect(wrapped.width <= 200)
+        #expect(wrapped.height > line.height * 1.5)
+    }
+
     @Test("Counts from a server that are negative or do not fit in a number neither crash nor count wrong")
     func absurdCounts() throws {
         let largest = Int.max

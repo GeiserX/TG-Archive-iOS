@@ -135,4 +135,101 @@ struct ConnectModelTests {
         }
         #expect(session.stored.role == .anonymous)
     }
+
+    @Test("A slow server gets words, a quick one none, and they go with the answer")
+    func slowServer() async throws {
+        let gate = MockServer.Gate()
+        let server = MockServer { request in
+            var response = FakeArchive.handler()(request)
+            response.gate = gate
+            return response
+        }
+        let store = FakeArchive.store(vault: vault)
+        let model = ConnectModel(address: server.address.baseURL.absoluteString, slowAfter: .milliseconds(200))
+        let probe = Task { await model.connect(using: store) }
+        while !model.isConnecting { await Task.yield() }
+        #expect(!model.isSlow, "it says so at once")
+        let end = ContinuousClock.now + .seconds(10)
+        while !model.isSlow, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.isSlow && model.isConnecting)
+        gate.open()
+        #expect(await probe.value)
+        #expect(!model.isSlow)
+
+        let quick = ConnectModel(address: server.address.baseURL.absoluteString, slowAfter: .milliseconds(1500))
+        #expect(await quick.connect(using: store))
+        try await Task.sleep(for: .seconds(2))
+        #expect(!quick.isSlow, "the words came after the answer")
+    }
+
+    /// Waits for the words that the app still tries.
+    private func waitUntilSlow(_ model: ConnectModel) async throws {
+        let end = ContinuousClock.now + .seconds(10)
+        while !model.isSlow, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.isSlow && model.isConnecting)
+    }
+
+    @Test("On a retry the words take the place of the last error, and go when the attempt is cancelled")
+    func slowRetry() async throws {
+        let gate = MockServer.Gate(), isGated = MockServer.Gate()
+        let server = MockServer { _ in
+            var response = MockServer.Response.json("<!doctype html><html></html>")
+            if isGated.isOpen { response.gate = gate }
+            return response
+        }
+        let store = FakeArchive.store(vault: vault)
+        let model = ConnectModel(address: server.address.baseURL.absoluteString, slowAfter: .milliseconds(300))
+        #expect(!(await model.connect(using: store)))
+        #expect(model.error == .api(.notAnArchiveServer))
+
+        isGated.open()
+        let cancelled = Task { await model.connect(using: store, retrying: true) }
+        while !model.isConnecting { await Task.yield() }
+        #expect(model.error != nil, "the error went before there was anything to say")
+        try await waitUntilSlow(model)
+        #expect(model.error == nil, "the last error stands beside the words")
+        model.cancel()
+        #expect(!(await cancelled.value))
+        #expect(!model.isSlow && !model.isConnecting && model.error == nil)
+
+        let retry = Task { await model.connect(using: store, retrying: true) }
+        try await waitUntilSlow(model)
+        gate.open()
+        #expect(!(await retry.value))
+        #expect(!model.isSlow)
+        #expect(model.error == .api(.notAnArchiveServer))
+    }
+
+    @Test("An answer for an address that is no longer in the field shows no error and moves nobody on",
+          arguments: ["<!doctype html><html></html>", #"{"authenticated": false, "auth_required": false}"#])
+    func editedWhileConnecting(_ answer: String) async throws {
+        let gate = MockServer.Gate()
+        let server = MockServer { _ in
+            var response = MockServer.Response.json(answer)
+            response.gate = gate
+            return response
+        }
+        let store = FakeArchive.store(vault: vault)
+        let model = ConnectModel(address: server.address.baseURL.absoluteString)
+        let probe = Task { await model.connect(using: store) }
+        while server.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        model.address = "other.example.com"
+        gate.open()
+        #expect(!(await probe.value))
+        #expect(model.error == nil)
+        #expect(model.canConnect)
+        #expect(store.phase == .restoring)
+    }
+
+    @Test("An error goes when its address is edited")
+    func editedAddress() async {
+        let server = MockServer { _ in .transportFailure(.cannotConnectToHost) }
+        let model = ConnectModel(address: server.address.baseURL.absoluteString)
+        #expect(!(await model.connect(using: FakeArchive.store(vault: vault))))
+        #expect(model.error != nil)
+        model.address = model.address
+        #expect(model.error != nil, "it went without an edit")
+        model.address += "0"
+        #expect(model.error == nil)
+    }
 }

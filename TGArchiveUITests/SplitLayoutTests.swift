@@ -63,10 +63,16 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(chatRow("Juniper").isSelected, "the open chat's row is not marked as selected")
         XCTAssertFalse(chatRow("Weekend Hikers").isSelected, "a chat that is not open is marked as selected")
 
+        // A chat opens at its newest message, and stays there.
+        let newest = try XCTUnwrap(elements(prefixed: "message.").allElementsBoundByIndex
+            .max { $0.frame.maxY < $1.frame.maxY }?.identifier, "the thread shows no message")
+
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             rotate(to: orientation)
             XCTAssertTrue(app.navigationBars["Juniper Vale"].exists, "another chat shows after turning the iPad")
             XCTAssertNotNil(firstHittable(elements(prefixed: "message.")), "the thread is blank after turning the iPad")
+            XCTAssertTrue(element(newest).exists && app.frame.contains(element(newest).frame),
+                          "the newest message left the screen after turning the iPad")
             XCTAssertTrue(chatRow("Weekend Hikers").isHittable, "the list left the screen after turning the iPad")
             XCTAssertTrue(chatRow("Juniper").isSelected, "the open chat's row lost its selection after turning the iPad")
         }
@@ -251,6 +257,9 @@ final class SplitLayoutTests: DemoTestCase {
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             rotate(to: orientation)
             XCTAssertLessThanOrEqual(clearCache.frame.width, 680, "a Settings row runs \(clearCache.frame.width) pt wide")
+            let title = element("settings.title")
+            XCTAssertTrue(title.exists, "Settings has no title")
+            XCTAssertLessThan(abs(title.frame.minX - clearCache.frame.minX), 24, "the title is not in line with the cards")
         }
     }
 

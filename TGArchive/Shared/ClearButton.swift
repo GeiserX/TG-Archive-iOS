@@ -1,12 +1,16 @@
 import SwiftUI
 
-/// Empties the field beside it, and is there only while the field holds something.
+/// Empties the field beside it, which gets the cursor, and is there only while the field holds something.
 struct ClearButton: View {
     @Binding var text: String
+    var focus: () -> Void = {}
 
     var body: some View {
         if !text.isEmpty {
-            Button { text = "" } label: {
+            Button {
+                text = ""
+                focus()
+            } label: {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(Color.secondary)
                     .frame(minWidth: 44, minHeight: 44)

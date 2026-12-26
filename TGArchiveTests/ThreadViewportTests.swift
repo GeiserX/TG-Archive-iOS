@@ -41,6 +41,48 @@ struct ThreadViewportTests {
         #expect(replacement !== initial, "the settled size must get a new scroll view")
     }
 
+    @Test("A reader in the middle of a tall newest message stays there on a turn, at a search hit too", arguments: [nil, 20])
+    func resizeInsideATallNewestMessage(_ anchor: Int?) async throws {
+        let lines = (1...120).map { "Line \($0)" }.joined(separator: "\\n")
+        let server = MockServer { request in
+            guard request.path == "/api/chats/r/messages" else { return .init(status: 404) }
+            guard request.query["before_id"] == nil, request.query["after_id"] == nil else { return .json("[]") }
+            return .json("[" + (1...20).reversed().map {
+                #"{"id": \#($0), "date": "2026-02-01T10:\#($0 + 10):00Z", "sender_id": 1, "text": "\#($0 == 20 ? lines : "Short")"}"#
+            }.joined(separator: ",") + "]")
+        }
+        let client = APIClient(server: server.address, cookie: nil, configuration: MockServer.configuration(), cache: MockServer.cache())
+        let session = Session(stored: StoredSession(server: server.address, cookie: nil, cookieExpires: nil, username: nil,
+                                                    role: .anonymous, noDownload: false), client: client)
+        let screen = try HostedScreen(ChatView(session: session, ref: "r", title: "Tall", anchor: anchor)
+            .environment(FakeArchive.store(vault: MemoryVault())))
+        let window = screen.window
+        /// How far the middle of the message is from the middle of the thread.
+        func offset() -> CGFloat? {
+            guard let message = screen.element({ $0.contains("Line 60") }), let scroll = screen.views(UIScrollView.self).first
+            else { return nil }
+            return message.accessibilityFrame.midY - scroll.convert(scroll.bounds, to: nil).midY
+        }
+        // Hidden until the first placement is over.
+        #expect(await screen.wait { _ in offset() != nil }, "the message does not show")
+        let scroll = try #require(screen.views(UIScrollView.self).first)
+        #expect(scroll.contentSize.height > 2 * scroll.bounds.height, "the message is not tall")
+        #expect(await screen.wait { _ in
+            guard let offset = offset(), abs(offset) > 1 else { return true }
+            scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + offset), animated: false)
+            return false
+        }, "the test did not reach the middle")
+        // SwiftUI reports the rows on the screen a moment later.
+        try await Task.sleep(for: .milliseconds(300))
+
+        window.frame.size = CGSize(width: window.frame.height, height: window.frame.width)
+        window.layoutIfNeeded()
+        #expect(await screen.wait { $0.views(UIScrollView.self).first.map { $0 !== scroll } ?? false }, "no new scroll view")
+        // The placement scrolls more than once.
+        try await Task.sleep(for: .seconds(2))
+        #expect(abs(offset() ?? .infinity) < 40, "the reader lost the place")
+    }
+
     private func waitForScrollView(in view: UIView, size: CGSize) async throws -> UIScrollView {
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(5)

@@ -42,8 +42,8 @@ struct LocationCell: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 3) {
-            if content.kind == .geoLive {
-                Label("preview.kind.liveLocation", systemImage: "location.fill")
+            if let live = content.liveText {
+                Label { Text(verbatim: live) } icon: { Image(systemName: "clock") }
                     .font(.caption)
                     .foregroundStyle(Color.bubbleMeta)
             }
@@ -127,7 +127,7 @@ struct LocationCell: View {
     private var accessibilityText: Text {
         let kind: String = switch content.kind {
         case .venue: String(localized: "preview.kind.venue")
-        case .geoLive: String(localized: "preview.kind.liveLocation")
+        case .geoLive: content.liveText ?? String(localized: "preview.kind.liveLocation")
         default: String(localized: "preview.kind.location")
         }
         let missing = saysUnavailable ? content.unavailableText : nil

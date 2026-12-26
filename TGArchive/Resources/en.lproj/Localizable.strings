@@ -17,7 +17,7 @@
 "api.error.httpsRequired" = "Remote servers need https. Put your server behind a reverse proxy with a certificate.";
 "api.error.cancelled" = "The request was cancelled.";
 "api.error.timedOut" = "Your server took too long to answer.";
-"api.error.certificate" = "This device doesn't trust your server's certificate. Your server needs a certificate from a public authority, such as Let's Encrypt, or install your own authority on this device.";
+"api.error.certificate" = "This device doesn't trust your server's certificate. Use a domain name with a certificate from a public authority, such as Let's Encrypt. A private address, such as 192.168.x.x, can't get one. Or install your own authority on this device.";
 "api.error.offline" = "Can't reach your server. Check your connection, and that your server is on.";
 "api.error.decoding" = "Your server sent an answer this version can't read.";
 
@@ -26,7 +26,7 @@
 "session.error.proxyAuthUnsupported" = "Proxy sign-in isn't supported in this version.";
 "session.error.busy" = "Already signing in.";
 "session.error.wrongCredentials" = "Wrong username or password.";
-"session.error.invalidLink" = "This link is invalid, revoked or expired.";
+"session.error.invalidLink" = "This link is invalid, revoked or expired. Paste the whole link, or ask for a new one.";
 "session.error.otherServer" = "This link is for another server. Tap Other Server and paste the link there.";
 
 /* The error banner (ErrorBanner). */
@@ -46,6 +46,7 @@
 "connect.paste.label" = "Have a share link?";
 "connect.paste.footer" = "Paste a share link to open the archive it gives access to, without an account.";
 "connect.setup.docs" = "How to set up sign-in on your server";
+"connect.slow" = "Still trying to reach your server…";
 "connect.error.offline" = "Nothing answers at this address. Check the address and its port, and that your server is on.";
 "connect.error.timedOut" = "This address took too long to answer. Check the address and its port, and that your server is on.";
 "connect.error.noHTTPS" = "Nothing answers over https at this address. If your server uses plain http, type http:// in front of it.";
@@ -109,8 +110,10 @@
 "settings.clearCache" = "Clear Cache";
 "settings.clearCache.done" = "Cache cleared";
 "settings.clearCache.footer" = "Removes the photos and files kept on this device. They download again when you open them.";
+"settings.clearCache.footer.kept" = "Removes the photos and files kept on this device.";
 "settings.about" = "About";
 "settings.signOut" = "Sign Out";
+"settings.language.footer" = "Archive TG uses this device's language. To choose another one for this app, open the Settings app › Apps › Archive TG › Language. No Language there? First add a second one in General › Language & Region.";
 "settings.signOut.confirm.title" = "Sign out of this server?";
 "settings.signOut.confirm.message" = "Archive TG asks your server to end its session and removes your login, its cache and temporary file copies from this device. Your server address and username stay to fill in next time. Files you saved elsewhere stay where you saved them.";
 "settings.disconnect" = "Disconnect";
@@ -201,7 +204,7 @@
 "topics.messageCount %lld" = "^[%lld message](inflect: true)";
 
 /* Image tiles when an image does not load. */
-"media.downloadsOff" = "Downloads are off for this login";
+"media.downloadsOff" = "Downloads are off for this login, so this can't be opened here";
 "media.missing" = "No preview";
 "media.heldBack" = "Tap to load";
 "media.failed" = "Couldn't load";
@@ -219,7 +222,7 @@
 "chat.linkPreview" = "Link preview";
 "chat.service" = "Chat event";
 "chat.reaction.custom" = "Custom emoji";
-"chat.reactions.takenBack %lld" = "%lld taken back";
+"chat.reactions.takenBack %lld" = "Reactions removed: %lld";
 "chat.jumpToLatest" = "Jump to latest";
 "chat.members %lld" = "^[%lld member](inflect: true)";
 "chat.subscribers %lld" = "^[%lld subscriber](inflect: true)";
@@ -240,6 +243,8 @@
 "chat.media.filtered" = "Not downloaded (filtered)";
 "chat.media.notDownloaded" = "Not downloaded yet";
 "chat.media.detailsNotArchived" = "Details not archived";
+"chat.location.last %@" = "Last position: %@";
+"chat.location.sent %@" = "Live location sent %@";
 "chat.location.unavailable" = "Location unavailable";
 "chat.location.openInMaps" = "Open in Maps";
 
