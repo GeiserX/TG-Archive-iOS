@@ -204,7 +204,7 @@
 "topics.messageCount %lld" = "^[%lld message](inflect: true)";
 
 /* Image tiles when an image does not load. */
-"media.downloadsOff" = "Downloads are off for this login";
+"media.downloadsOff" = "Downloads are off for this login, so this can't be opened here";
 "media.missing" = "No preview";
 "media.heldBack" = "Tap to load";
 "media.failed" = "Couldn't load";
@@ -222,7 +222,7 @@
 "chat.linkPreview" = "Link preview";
 "chat.service" = "Chat event";
 "chat.reaction.custom" = "Custom emoji";
-"chat.reactions.takenBack %lld" = "%lld taken back";
+"chat.reactions.takenBack %lld" = "Reactions removed: %lld";
 "chat.jumpToLatest" = "Jump to latest";
 "chat.members %lld" = "^[%lld member](inflect: true)";
 "chat.subscribers %lld" = "^[%lld subscriber](inflect: true)";
@@ -243,6 +243,8 @@
 "chat.media.filtered" = "Not downloaded (filtered)";
 "chat.media.notDownloaded" = "Not downloaded yet";
 "chat.media.detailsNotArchived" = "Details not archived";
+"chat.location.last %@" = "Last position: %@";
+"chat.location.sent %@" = "Live location sent %@";
 "chat.location.unavailable" = "Location unavailable";
 "chat.location.openInMaps" = "Open in Maps";
 

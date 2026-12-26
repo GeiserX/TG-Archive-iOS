@@ -204,7 +204,7 @@
 "topics.messageCount %lld" = "^[%lld mensaje](inflect: true)";
 
 /* Image tiles when an image does not load. */
-"media.downloadsOff" = "Las descargas están desactivadas para este acceso";
+"media.downloadsOff" = "Las descargas están desactivadas para este acceso, así que esto no se puede abrir aquí";
 "media.missing" = "Sin vista previa";
 "media.heldBack" = "Toca para cargar";
 "media.failed" = "No se pudo cargar";
@@ -222,7 +222,7 @@
 "chat.linkPreview" = "Vista previa del enlace";
 "chat.service" = "Evento del chat";
 "chat.reaction.custom" = "Emoji personalizado";
-"chat.reactions.takenBack %lld" = "Retiradas: %lld";
+"chat.reactions.takenBack %lld" = "Reacciones retiradas: %lld";
 "chat.jumpToLatest" = "Ir al final";
 "chat.members %lld" = "^[%lld miembro](inflect: true)";
 "chat.subscribers %lld" = "^[%lld suscriptor](inflect: true)";
@@ -243,6 +243,8 @@
 "chat.media.filtered" = "No descargado (filtrado)";
 "chat.media.notDownloaded" = "Aún no descargado";
 "chat.media.detailsNotArchived" = "Detalles no archivados";
+"chat.location.last %@" = "Última posición: %@";
+"chat.location.sent %@" = "Ubicación en tiempo real enviada: %@";
 "chat.location.unavailable" = "Ubicación no disponible";
 "chat.location.openInMaps" = "Abrir en Mapas";
 

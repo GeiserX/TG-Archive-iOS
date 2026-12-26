@@ -921,6 +921,23 @@ struct MessageContentTests {
         #expect(bad.unavailableText == String(localized: "chat.location.unavailable"))
     }
 
+    @Test("A live location says when it was there: at its own time, else when it was sent, and never as if it were now")
+    func livePosition() throws {
+        func text(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
+        let message = try ThreadFixture.message(916, in: "messages-juniper-vale")
+        guard case let .location(live) = MessageContent(message) else { Issue.record("not a location"); return }
+        let at = try #require(message.rawData?.geoLive?.at)
+        #expect(text(at) != text(message.date))
+        #expect(live.liveText == String(localized: "chat.location.last \(text(at))"))
+        let untimed = try ThreadFixture.decode(#"{"id": 7, "date": "2026-10-01T10:00:00", "raw_data": {"geo_live": "#
+            + #"{"lat": 1.5, "long": 2.25}}}"#)
+        guard case let .location(sent) = MessageContent(untimed) else { Issue.record("not a location"); return }
+        #expect(sent.liveText == String(localized: "chat.location.sent \(text(untimed.date))"))
+        guard case let .location(place) = MessageContent(try ThreadFixture.message(914, in: "messages-juniper-vale"))
+        else { Issue.record("not a location"); return }
+        #expect(place.liveText == nil)
+    }
+
     @Test("A location builds an Apple Maps link only when it has a point")
     func mapsLink() throws {
         guard case let .location(venue) = MessageContent(try ThreadFixture.message(913, in: "messages-juniper-vale"))
