@@ -4,9 +4,13 @@ import Observation
 /// The connect screen's state: the address being typed and the result of probing it.
 @MainActor @Observable
 final class ConnectModel {
-    /// An error is about the address it came for, so it goes when that changes.
+    /// An error or an answer is about the address it came for: an edit removes the one and calls off the other.
     var address: String {
-        didSet { if address != oldValue, !isConnecting { error = nil } }
+        didSet {
+            guard address != oldValue else { return }
+            error = nil
+            probe?.cancel()
+        }
     }
     private(set) var isConnecting = false
     /// The server has not answered for a while, so the screen says that the app still tries.
@@ -28,13 +32,16 @@ final class ConnectModel {
     var needsServerSetup: Bool { error == .setupRequired }
 
     /// Probes the address. True when the store moved on to sign-in or to the archive. A retry keeps the error until the
-    /// answer.
+    /// answer, or until the wait gets words of its own.
     @discardableResult
     func connect(using store: SessionStore, retrying: Bool = false) async -> Bool {
         guard canConnect else { return false }
         let slow = Task {
             try? await Task.sleep(for: slowAfter)
-            if !Task.isCancelled { isSlow = true }
+            guard !Task.isCancelled else { return }
+            isSlow = true
+            // On a retry, the last error would stand beside the words that the app still tries.
+            error = nil
         }
         defer {
             slow.cancel()
