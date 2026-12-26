@@ -168,6 +168,10 @@ struct DemoArchiveTests {
                 let asked = try await client.urlSession.data(for: client.request(for: .media(ref: chat.ref,
                                                                                             key: media.key)))
                 #expect((asked.1 as? HTTPURLResponse)?.statusCode == 200, "no bundled file for \(chat.ref)/\(media.key)")
+                // A document leaves the app as the original file. The demo's photos and videos are smaller copies.
+                if media.key.hasSuffix("_document") {
+                    #expect(asked.0.count == media.fileSize, "\(chat.ref)/\(media.key) is not the original file")
+                }
             }
         }
         #expect(files > 27, "only the photos are bundled")
