@@ -36,7 +36,7 @@ struct PollCell: View {
 
     private var details: some View {
         HStack(spacing: 6) {
-            if let voters = poll?.results?.totalVoters {
+            if let voters = poll?.results?.totalVoters, voters >= 0 {
                 Text("chat.poll.voters \(voters)")
             }
             if poll?.multipleChoice == true {

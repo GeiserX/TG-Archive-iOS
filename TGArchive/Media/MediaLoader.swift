@@ -30,8 +30,14 @@ enum MediaFailure: Error, Equatable, Sendable {
 
     var isCancellation: Bool { self == .failed(.transport(.cancelled)) }
 
-    /// The server did not get to say whether this login may see the picture, so one it has already shown can stay.
-    var isPassing: Bool { if case .failed = self { true } else { false } }
+    /// The server did not refuse the picture: it did not get to answer, or the app did not want the data now. One that is
+    /// already shown can stay.
+    var isPassing: Bool {
+        switch self {
+        case .failed, .heldBack: true
+        case .downloadsOff, .missing, .sessionEnded, .undecodable: false
+        }
+    }
 }
 
 /// Loads and decodes the images of one session: avatars, thumbnails and sticker files.
@@ -267,17 +273,23 @@ actor MediaLoader {
         return (data, http.value(forHTTPHeaderField: "ETag"))
     }
 
-    /// The bytes of a request, stopped as soon as they pass `limit`. The archive's size can be missing or wrong.
+    /// The most of an error's body that is read, which is enough for its detail.
+    private static let largestError = 64 * 1024
+
+    /// The bytes of a request, stopped as soon as they pass `limit`. The archive's size can be missing or wrong. An error
+    /// stays the server's answer, however long its body says it is.
     private static func limitedData(for request: URLRequest, session: URLSession,
                                     limit: Int) async throws -> (Data, URLResponse) {
         let (bytes, response) = try await session.bytes(for: request)
         // Ends the transfer when this throws; does nothing once all the bytes are here.
         defer { bytes.task.cancel() }
-        guard response.expectedContentLength <= Int64(limit) else { throw MediaFailure.heldBack }
+        let isError = (response as? HTTPURLResponse).map { !(200..<300).contains($0.statusCode) } ?? false
+        guard isError || response.expectedContentLength <= Int64(limit) else { throw MediaFailure.heldBack }
         var data: [UInt8] = []
-        data.reserveCapacity(max(0, Int(response.expectedContentLength)))
+        if !isError { data.reserveCapacity(max(0, Int(response.expectedContentLength))) }
         for try await byte in bytes {
             data.append(byte)
+            if isError, data.count >= largestError { break }
             if data.count > limit { throw MediaFailure.heldBack }
         }
         return (Data(data), response)

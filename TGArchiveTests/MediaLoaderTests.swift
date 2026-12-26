@@ -163,6 +163,26 @@ struct MediaLoaderTests {
         await #expect(throws: MediaFailure.heldBack) { try await shownSides() }
     }
 
+    @Test("An error whose body is announced over the limit is still that error", arguments: [401, 503])
+    func announcedError(status: Int) async {
+        server.respond { $0.path.contains("/thumb") ? .init(status: 404)
+            : .init(status: status, headers: ["Content-Length": "\(MediaLoader.largestOriginal + 1)", "Retry-After": "60"],
+                    body: Data(count: 100_000)) }
+        let loader = loader()
+        do throws(MediaFailure) {
+            _ = try await loader.image(for: .media(ref: "r", key: "1_photo"), maxPixelSize: 800, limit: MediaLoader.largestOriginal)
+            Issue.record("no error")
+        } catch {
+            if status == 401 {
+                #expect(error == .sessionEnded)
+            } else if case let .failed(error) = error {
+                #expect(error.retryAt != nil, "the pause is lost")
+            } else {
+                Issue.record("it says \(error)")
+            }
+        }
+    }
+
     @Test("In Low Data Mode a thread loads no original on its own; opening the photo still does")
     func lowDataMode() async throws {
         server.respond { .init(status: 200, body: $0.path.contains("/thumb") ? Self.thumbnail : Self.original) }

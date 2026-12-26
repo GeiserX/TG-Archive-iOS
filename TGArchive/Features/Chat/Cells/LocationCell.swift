@@ -12,6 +12,9 @@ struct LocationCell: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.displayScale) private var displayScale
 
+    /// The words stand in the map's place, so VoiceOver says them too.
+    @State private var saysUnavailable = false
+
     private let height: CGFloat = 150
 
     var body: some View {
@@ -83,7 +86,7 @@ struct LocationCell: View {
                 switch failure {
                 case nil:
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .heldBack:
+                case .heldBack where content.hasPoint:
                     // Apple's map would take the data that Low Data Mode saves here.
                     Rectangle().fill(.quaternary.opacity(0.6)).overlay { MapPin() }
                 default:
@@ -115,6 +118,8 @@ struct LocationCell: View {
             .foregroundStyle(Color.bubbleMeta)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.quaternary.opacity(0.6))
+            .onAppear { saysUnavailable = true }
+            .onDisappear { saysUnavailable = false }
         }
     }
 
@@ -124,7 +129,7 @@ struct LocationCell: View {
         case .geoLive: String(localized: "preview.kind.liveLocation")
         default: String(localized: "preview.kind.location")
         }
-        let missing = content.mapPicture == nil ? content.unavailableText : nil
+        let missing = saysUnavailable ? content.unavailableText : nil
         let parts = [kind, content.title, content.address ?? content.coordinates, missing,
                      footer?.accessibilityText]
         return Text(verbatim: parts.compactMap(\.self).joined(separator: ", "))

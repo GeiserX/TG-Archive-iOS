@@ -90,7 +90,9 @@ struct AvatarTests {
     @Test("An answer to an older request does not bring back one that was refused since")
     func lateAnswer() async throws {
         let gate = MockServer.Gate()
-        let server = MockServer { _ in
+        let server = MockServer { request in
+            // The launch check gets its answer at once.
+            guard request.path == "/media/avatar/r" else { return Self.png }
             var late = Self.png
             late.gate = gate
             return late

@@ -33,6 +33,59 @@ struct CellAccessTests {
         let screen = try HostedScreen(StickerCell(content: content, context: context).environment(store))
         #expect(await screen.wait { _ in server.requests.contains { $0.path.contains("/media/") } })
         #expect(server.requests.filter { $0.path.contains("/media/") }.allSatisfy { !$0.runsInLowDataMode })
+        #expect(content.emoji != nil)
+        // The emoji is the only thing with a colour.
+        #expect(try await shows(screen) { max($0.r, $0.g, $0.b) - min($0.r, $0.g, $0.b) > 0.4 }, "no emoji")
+    }
+
+    /// Whether something at least 20 points high in such a colour comes to be on the screen.
+    private func shows(_ screen: HostedScreen, _ matches: ((r: Double, g: Double, b: Double)) -> Bool) async throws -> Bool {
+        for _ in 0..<50 {
+            let box = try ThreadPictureTests.Pixels(screen.window).bounds(where: matches)
+            if !box.isNull, box.height >= 20 { return true }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+
+    @Test("A map picture that Low Data Mode holds back says that the location is unavailable when there is no point")
+    func mapWithoutPoint() async throws {
+        let message = try ThreadFixture.decode(#"{"id": 1, "date": "2026-02-01T10:00:00Z", "media": {"id": "1_geo", "type": "geo", "#
+            + #""file_name": "map_4b0f0ddad4d8c9d1.png", "url": "/media/r/1_geo"}, "raw_data": {"geo": {}}}"#)
+        guard case let .location(content) = MessageContent(message) else { Issue.record("not a location"); return }
+        #expect(content.mapPicture != nil && !content.hasPoint)
+        let store = try await signedIn(MockServer { $0.path.contains("/media/") ? Self.heldBack : .init(status: 404) })
+        let screen = try HostedScreen(LocationCell(content: content, context: context, footer: nil).environment(store))
+        let words = try #require(content.unavailableText)
+        #expect(await screen.wait { $0.element { $0.contains(words) } != nil })
+    }
+
+    @MainActor @Observable
+    final class Size { var pixels = 40 }
+
+    private struct Resized: View {
+        let size: Size
+        var body: some View {
+            RemoteImage(endpoint: .media(ref: "r", key: "1_sticker", version: nil), maxPixelSize: size.pixels,
+                        limit: MediaLoader.largestOriginal) { _ in Text(verbatim: "picture") }
+                placeholder: { Text(verbatim: $0 == nil ? "loading" : "held back") }
+        }
+    }
+
+    @Test("A picture on the screen stays when its next load is held back")
+    func pictureStays() async throws {
+        let server = MockServer { $0.path.contains("/media/")
+            ? .init(headers: ["Content-Type": "image/png"], body: pngData(width: 100, height: 100)) : .init(status: 404) }
+        let store = try await signedIn(server)
+        let size = Size()
+        let screen = try HostedScreen(Resized(size: size).environment(store))
+        #expect(await screen.wait { $0.element("picture") != nil })
+        server.respond { _ in Self.heldBack }
+        let asked = server.requests.count
+        size.pixels = 80
+        #expect(await screen.wait { _ in server.requests.count > asked })
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(screen.element("picture") != nil && screen.element("held back") == nil)
     }
 
     @Test("An archived map picture is not loaded in Low Data Mode, and Apple's map does not take its place", arguments: [true, false])
@@ -49,6 +102,7 @@ struct CellAccessTests {
         if isLowDataMode {
             try await Task.sleep(for: .seconds(1))
             #expect(screen.views(MKMapView.self).isEmpty)
+            #expect(try await shows(screen) { $0.r > 0.8 && $0.g < 0.4 && $0.b < 0.4 }, "no pin")
         } else {
             #expect(await screen.wait { !$0.views(MKMapView.self).isEmpty }, "the test would not see Apple's map")
         }
@@ -82,6 +136,91 @@ struct CellAccessTests {
         try await tap()
         #expect(playback.state == .playing && players.count == 2, "it keeps the player that failed")
         playback.stop()
+    }
+
+    /// A player that says what iOS would, without a sound.
+    private final class ToldPlayer: AVPlayer, @unchecked Sendable {
+        private var told = AVPlayer.TimeControlStatus.paused
+        private var speed: Float = 0
+        override var timeControlStatus: AVPlayer.TimeControlStatus { told }
+        override var rate: Float { get { speed } set { speed = newValue } }
+        override func play() { tell(.playing, rate: 1) }
+        override func pause() { tell(.paused, rate: 0) }
+        func tell(_ status: AVPlayer.TimeControlStatus, rate: Float) {
+            willChangeValue(for: \.timeControlStatus)
+            (told, speed) = (status, rate)
+            didChangeValue(for: \.timeControlStatus)
+        }
+    }
+
+    private func playing() async throws -> (AudioPlayback, ToldPlayer, tap: () -> Void, ended: Counter) {
+        var player: ToldPlayer?
+        let playback = AudioPlayback {
+            player = ToldPlayer(playerItem: $0)
+            return player!
+        }
+        let client = APIClient(server: DemoArchive.address, cookie: nil, configuration: .ephemeral)
+        let ended = Counter()
+        let tap = {
+            playback.toggle(.media(ref: "bn9xLPViyAyVGYJEkdhCkg", key: "921_voice"), client: client, knownDuration: 14) {
+                ended.count += 1
+            }
+        }
+        tap()
+        for _ in 0..<1000 where playback.state == .loading { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(playback.state == .playing)
+        return (playback, try #require(player), tap, ended)
+    }
+
+    @Test("A pause from outside shows Play, and one tap goes on; waiting for data is no pause")
+    func pausedFromOutside() async throws {
+        let (playback, player, tap, _) = try await playing()
+        player.tell(.waitingToPlayAtSpecifiedRate, rate: 1)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(playback.state == .playing, "buffering counts as a pause")
+        player.tell(.playing, rate: 1)
+        player.tell(.paused, rate: 0)
+        for _ in 0..<200 where playback.state == .playing { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(playback.state == .paused)
+        tap()
+        #expect(playback.state == .playing && player.timeControlStatus == .playing)
+        playback.stop()
+    }
+
+    @Test("A login that ends in the middle of a voice note ends the session once, as at the start; another failure does not",
+          arguments: [URLError.Code.userAuthenticationRequired, .timedOut])
+    func endsInTheMiddle(_ code: URLError.Code) async throws {
+        let (playback, player, _, ended) = try await playing()
+        let error = NSError(domain: AVFoundationErrorDomain, code: AVError.Code.unknown.rawValue,
+                            userInfo: [NSUnderlyingErrorKey: URLError(code) as NSError])
+        for _ in 0..<2 {
+            NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: player.currentItem,
+                                            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: error])
+        }
+        #expect(playback.state == .failed)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(ended.count == (code == .userAuthenticationRequired ? 1 : 0))
+    }
+
+    @Test("Counts from a server that are negative or do not fit in a number neither crash nor count wrong")
+    func absurdCounts() throws {
+        let largest = Int.max
+        let message = try ThreadFixture.decode(#"{"id": 1, "date": "2026-02-01T10:00:00Z", "removed_reactions": ["#
+            + #"{"emoji": "a", "count": \#(largest)}, {"emoji": "b", "count": -5}, {"emoji": "c", "count": 2}]}"#)
+        #expect(message.removedReactions?.count == 3)
+        #expect(ReactionSummary(reactions: nil, removed: message.removedReactions).takenBack == largest)
+        #expect(ReactionSummary(reactions: nil, removed: Array(message.removedReactions?.dropFirst() ?? [])).takenBack == 2)
+
+        func poll(_ voters: [Int]) throws -> [PollRow] {
+            let answers = voters.indices.map { #"{"text": "\#($0)", "option": "\#($0)"}"# }.joined(separator: ",")
+            let results = voters.enumerated().map { #"{"option": "\#($0)", "voters": \#($1)}"# }.joined(separator: ",")
+            return try ArchiveDecoder.decode(Poll.self, from: Data(
+                #"{"question": "?", "answers": [\#(answers)], "results": {"total_voters": -1, "results": [\#(results)]}}"#.utf8)).rows
+        }
+        let huge = try poll([largest, largest])
+        #expect(huge.allSatisfy { (0...1).contains($0.fraction) } && huge.map(\.voters) == [largest, largest])
+        let mixed = try poll([-3, 1, 3])
+        #expect(mixed.map(\.voters) == [nil, 1, 3] && mixed.map(\.fraction) == [0, 0.25, 0.75])
     }
 
     @Test("An absurd length from a server is no length", arguments: [1e20, .infinity, .nan, -1, 3_600_000])
