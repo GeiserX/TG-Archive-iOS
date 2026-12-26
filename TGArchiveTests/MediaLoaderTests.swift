@@ -465,6 +465,35 @@ struct MediaLoaderTests {
         #expect(!FileManager.default.fileExists(atPath: root.path(percentEncoded: false)))
     }
 
+    @Test("A download that finishes after the sign-out puts no file in its place, and replaces none of the next session")
+    @MainActor func lateDownload() async throws {
+        let old = APIClient(server: server.address, cookie: "old", configuration: MockServer.configuration(), cache: MockServer.cache())
+        let new = APIClient(server: server.address, cookie: "new", configuration: MockServer.configuration(), cache: MockServer.cache())
+        let store = FakeArchive.store(vault: MemoryVault(StoredSession(
+            server: server.address, cookie: "old", cookieExpires: nil, username: "family", role: .viewer, noDownload: false)))
+        server.respond { _ in .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#) }
+        await store.restore()
+        guard case let .ready(session) = store.phase else { Issue.record("no session"); return }
+        func finished(_ text: String) throws -> URL {
+            let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            try Data(text.utf8).write(to: file)
+            return file
+        }
+        let target = store.files.destination(ref: "r", key: "1_document", fileName: "plan.pdf")
+        // The bytes are here, and the move into place comes only after the server ended the session.
+        let late = try finished("old")
+        await store.sessionEnded(session.client)
+        #expect(throws: MediaFailure.failed(.transport(.cancelled))) { try store.files.place(late, at: target, from: session.client) }
+        #expect(!FileManager.default.fileExists(atPath: target.path(percentEncoded: false)))
+
+        try store.files.place(finished("new"), at: target, from: new)
+        old.end()
+        #expect(throws: MediaFailure.self) { try store.files.place(late, at: target, from: old) }
+        #expect(try String(contentsOf: target, encoding: .utf8) == "new")
+        store.files.wipe()
+        try FileManager.default.removeItem(at: late)
+    }
+
     @Test("A file name of dots, spaces or slashes lands in its own folder and deletes no other file",
           arguments: ["..", ".", " ..", ". .", " . . ", "   ", "/", "//", "../", "a/ ..", "1543569123_ ..", "1543569123_..",
                       "\u{00A0}..", "\\.."])

@@ -60,6 +60,9 @@ final class APIClient: Sendable {
         }
     }
 
+    /// The session is over: nothing that this client brought may be kept.
+    var hasEnded: Bool { ended.withLock { $0 } }
+
     /// The request for an endpoint with the session cookie attached. The media loader uses it too.
     func request(for endpoint: Endpoint) -> URLRequest {
         var request = endpoint.request(base: server.baseURL)
