@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import TGArchive
 
-/// Runs against a real Telegram-Archive server when `TGARCHIVE_DEMO_URL` is set (scripts/mini-test.sh hands
+/// Runs against a real Archive-TG server when `TGARCHIVE_DEMO_URL` is set (scripts/mini-test.sh hands
 /// it over; scripts/demo-server.sh starts one). It signs in once per run and signs out at the end, because
 /// login and share-link login share a limit of 15 attempts per client IP in 5 minutes.
 enum LiveServer {

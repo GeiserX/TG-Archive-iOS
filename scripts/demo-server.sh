@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs a synthetic Telegram-Archive viewer on this Mac for the app's tests, fixtures and screenshots.
+# Runs a synthetic Archive-TG viewer on this Mac for the app's tests, fixtures and screenshots.
 # Every person, chat and message in it is invented by the server project's own demo generator.
 #   scripts/demo-server.sh start     clone and install the server if needed, generate the archive once, serve it
 #   scripts/demo-server.sh stop      stop the viewer
@@ -8,7 +8,7 @@
 #                                    link, which expires 14 days after generation), start
 # Env:
 #   DATA_DIR        archive, viewer.pid and viewer.log (default ./demo-data)
-#   SRC_DIR         Telegram-Archive checkout (default ./demo-src, shallow-cloned at TG_ARCHIVE_REF on first use)
+#   SRC_DIR         Archive-TG checkout (default ./demo-src, shallow-cloned at TG_ARCHIVE_REF on first use)
 #   TG_ARCHIVE_REF  server tag to clone (default v9.3.1; bump deliberately)
 #   PORT            listen port on 127.0.0.1 (default 8000)
 #   DEMO_USERNAME, DEMO_PASSWORD   the master login (default admin / demo-admin-not-a-secret)
@@ -22,7 +22,11 @@ TG_ARCHIVE_REF=${TG_ARCHIVE_REF:-v9.3.1}
 PORT=${PORT:-8000}
 DEMO_USERNAME=${DEMO_USERNAME:-admin}
 DEMO_PASSWORD=${DEMO_PASSWORD:-demo-admin-not-a-secret}
-REPO_URL=https://github.com/GeiserX/Telegram-Archive
+REPO_URL=https://github.com/GeiserX/Archive-TG
+# The rename PR runs the demo before the new repository exists.
+if [[ "${GITHUB_REPOSITORY:-}" == "GeiserX/TG-Archive-iOS" ]]; then
+    REPO_URL=https://github.com/GeiserX/Telegram-Archive
+fi
 
 mkdir -p "$DATA_DIR"
 DATA_DIR=$(cd "$DATA_DIR" && pwd)
@@ -45,7 +49,7 @@ healthy() {
 ensure_src() {
     command -v uv >/dev/null || { echo "uv is not on PATH; install it with: brew install uv" >&2; exit 1; }
     if [[ ! -f "$SRC_DIR/scripts/generate_dummy_db.py" ]]; then
-        echo "cloning Telegram-Archive $TG_ARCHIVE_REF into $SRC_DIR"
+        echo "cloning $REPO_URL $TG_ARCHIVE_REF into $SRC_DIR"
         git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$TG_ARCHIVE_REF" "$REPO_URL" "$SRC_DIR"
     fi
     SRC_DIR=$(cd "$SRC_DIR" && pwd)
