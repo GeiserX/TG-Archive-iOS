@@ -8,7 +8,10 @@ struct SettingsView: View {
     @State private var model = SettingsModel()
     @State private var confirmingSignOut = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
+    /// On a wide iPad the bar's large title stands at the window's edge, far from the cards, so the form carries it.
+    private var titleIsInForm: Bool { DeviceLayout.isPad && sizeClass == .regular }
     private var stored: StoredSession { session.stored }
     private var isAnonymous: Bool { stored.role == .anonymous }
     /// An open server has no sign-in to return to, so its button reads Disconnect; the demo's reads Exit Demo.
@@ -19,6 +22,17 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if titleIsInForm {
+                    Section {
+                        Text("settings.title")
+                            .font(.largeTitle.bold())
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("settings.title")
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                }
+
                 Section {
                     LabeledContent {
                         Group {
@@ -43,10 +57,6 @@ struct SettingsView: View {
                     Text("settings.section.connection")
                 }
 
-                if let stats = model.visibleStats {
-                    archive(stats)
-                }
-
                 Section {
                     Button(action: clearCache) {
                         HStack {
@@ -61,7 +71,7 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings.clearCache")
                 } footer: {
-                    Text("settings.clearCache.footer")
+                    Text(verbatim: SettingsModel.clearCacheFooter(for: session))
                 }
 
                 Section {
@@ -71,6 +81,8 @@ struct SettingsView: View {
                         Text("settings.about")
                     }
                     .accessibilityIdentifier("settings.about")
+                } footer: {
+                    Text("settings.language.footer")
                 }
 
                 Section {
@@ -108,9 +120,15 @@ struct SettingsView: View {
                         Text(isAnonymous ? LocalizedStringKey("settings.disconnect.confirm.message") : LocalizedStringKey("settings.signOut.confirm.message"))
                     }
                 }
+
+                // Last, because the figures come late: nothing under a finger moves.
+                if let stats = model.visibleStats {
+                    archive(stats)
+                }
             }
             .readableContentWidth()
             .navigationTitle(Text("settings.title"))
+            .navigationBarTitleDisplayMode(titleIsInForm ? .inline : .automatic)
             .errorBanner(model.error, retry: reload)
             .task { await model.load(session, store: store) }
             .refreshable { await model.load(session, store: store) }

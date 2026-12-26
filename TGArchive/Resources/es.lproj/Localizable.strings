@@ -109,8 +109,10 @@
 "settings.clearCache" = "Borrar caché";
 "settings.clearCache.done" = "Caché borrada";
 "settings.clearCache.footer" = "Elimina las fotos y los archivos guardados en este dispositivo. Se vuelven a descargar al abrirlos.";
+"settings.clearCache.footer.kept" = "Elimina las fotos y los archivos guardados en este dispositivo.";
 "settings.about" = "Acerca de";
 "settings.signOut" = "Cerrar sesión";
+"settings.language.footer" = "Archive TG usa el idioma de este dispositivo. Para elegir otro solo para esta app, abre la app Ajustes › Apps › Archive TG › Idioma. ¿No aparece Idioma? Añade antes un segundo idioma en General › Idioma y región.";
 "settings.signOut.confirm.title" = "¿Cerrar sesión en este servidor?";
 "settings.signOut.confirm.message" = "Archive TG pide a tu servidor que cierre su sesión y elimina de este dispositivo tu inicio de sesión, su caché y las copias temporales de archivos. La dirección del servidor y el usuario se quedan para rellenarlos la próxima vez. Los archivos que guardaste en otro sitio se quedan donde los guardaste.";
 "settings.disconnect" = "Desconectar";

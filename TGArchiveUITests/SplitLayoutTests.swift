@@ -251,6 +251,9 @@ final class SplitLayoutTests: DemoTestCase {
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             rotate(to: orientation)
             XCTAssertLessThanOrEqual(clearCache.frame.width, 680, "a Settings row runs \(clearCache.frame.width) pt wide")
+            let title = element("settings.title")
+            XCTAssertTrue(title.exists, "Settings has no title")
+            XCTAssertLessThan(abs(title.frame.minX - clearCache.frame.minX), 24, "the title is not in line with the cards")
         }
     }
 

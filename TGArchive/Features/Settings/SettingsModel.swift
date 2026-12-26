@@ -49,6 +49,12 @@ final class SettingsModel {
 
     // MARK: - Labels
 
+    /// Only what is true: with downloads off nothing comes back, and the demo's files never came from a server.
+    static func clearCacheFooter(for session: Session) -> String {
+        session.stored.noDownload || session.isDemo
+            ? String(localized: "settings.clearCache.footer.kept") : String(localized: "settings.clearCache.footer")
+    }
+
     /// "Owner", "Viewer", "Share link “Hike photos”" or "Open server".
     static func roleLabel(for stored: StoredSession) -> String {
         switch stored.role {

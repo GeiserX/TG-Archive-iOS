@@ -109,8 +109,10 @@
 "settings.clearCache" = "Clear Cache";
 "settings.clearCache.done" = "Cache cleared";
 "settings.clearCache.footer" = "Removes the photos and files kept on this device. They download again when you open them.";
+"settings.clearCache.footer.kept" = "Removes the photos and files kept on this device.";
 "settings.about" = "About";
 "settings.signOut" = "Sign Out";
+"settings.language.footer" = "Archive TG uses this device's language. To choose another one for this app, open the Settings app › Apps › Archive TG › Language. No Language there? First add a second one in General › Language & Region.";
 "settings.signOut.confirm.title" = "Sign out of this server?";
 "settings.signOut.confirm.message" = "Archive TG asks your server to end its session and removes your login, its cache and temporary file copies from this device. Your server address and username stay to fill in next time. Files you saved elsewhere stay where you saved them.";
 "settings.disconnect" = "Disconnect";

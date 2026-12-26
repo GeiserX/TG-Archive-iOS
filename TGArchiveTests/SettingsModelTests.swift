@@ -180,4 +180,40 @@ struct SettingsModelTests {
         #expect(store.phase == .ready(session))
         #expect(vault.stored != nil)
     }
+
+    @Test("The archive figures come in under Sign Out, and move no row")
+    func lateFigures() async throws {
+        let gate = MockServer.Gate()
+        let archive = FakeArchive.handler()
+        let server = MockServer { request in
+            var response = archive(request)
+            if request.path == "/api/stats" { response.gate = gate }
+            return response
+        }
+        let (store, session) = try await signedIn(server)
+        let screen = try HostedScreen(SettingsView(session: session).environment(store))
+        let signOut = String(localized: "settings.signOut"), figure = String(localized: "settings.stats.messages")
+        #expect(await screen.wait { $0.element(signOut) != nil && !server.requests(to: "/api/stats").isEmpty })
+        try await Task.sleep(for: .milliseconds(300))
+        let before = try #require(screen.element(signOut)).accessibilityFrame
+        #expect(screen.element { $0.hasPrefix(figure) } == nil)
+        gate.open()
+        #expect(await screen.wait { $0.element { $0.hasPrefix(figure) } != nil })
+        try await Task.sleep(for: .milliseconds(500))
+        let after = try #require(screen.element(signOut)).accessibilityFrame
+        #expect(after == before, "Sign Out went from \(before) to \(after)")
+        #expect(try #require(screen.element { $0.hasPrefix(figure) }).accessibilityFrame.minY >= after.maxY)
+    }
+
+    @Test("Clear Cache promises a new download only where one can come")
+    func clearCacheFooter() throws {
+        func footer(noDownload: Bool) -> String {
+            let stored = StoredSession(server: ServerAddress.parse("archive.example.com")!.address, cookie: "c", cookieExpires: nil,
+                                       username: "family", role: .viewer, noDownload: noDownload)
+            let client = APIClient(server: stored.server, cookie: nil, configuration: MockServer.configuration(), cache: cache)
+            return SettingsModel.clearCacheFooter(for: Session(stored: stored, client: client))
+        }
+        #expect(footer(noDownload: false) == String(localized: "settings.clearCache.footer"))
+        #expect(footer(noDownload: true) == String(localized: "settings.clearCache.footer.kept"))
+    }
 }
