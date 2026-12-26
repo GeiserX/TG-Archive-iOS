@@ -24,6 +24,17 @@ struct ServerAddressTests {
         #expect(parsed.token == nil)
     }
 
+    @Test("Two ways to write one server are the same server", arguments: [
+        ("https://example.com", "HTTPS://Example.com:443/", true), ("http://example.com/a", "http://EXAMPLE.com:80/a/", true),
+        ("https://example.com", "http://example.com", false), ("https://example.com", "https://example.com:8443", false),
+        ("https://example.com/a", "https://example.com/A", false), ("https://example.com", "https://example.org", false),
+    ])
+    func equality(_ one: String, _ other: String, _ isSame: Bool) throws {
+        let addresses = try [one, other].map { try #require(ServerAddress.parse($0)?.address) }
+        #expect((addresses[0] == addresses[1]) == isSame)
+        #expect(Set(addresses).count == (isSame ? 1 : 2))
+    }
+
     @Test("Rejected input", arguments: ["", "   ", "ftp://example.com", "https://", "http:///path", "two words.com",
                                         "mailto:someone@example.com://x"])
     func rejected(_ text: String) {

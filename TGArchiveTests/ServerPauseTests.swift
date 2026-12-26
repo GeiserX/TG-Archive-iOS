@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import Synchronization
 import Testing
 @testable import TGArchive
 
@@ -174,19 +175,76 @@ struct ServerPauseTests {
 
     @Test("A shorter pause that comes later does not replace a longer one")
     func longestPause() async throws {
+        let gates = ["a": MockServer.Gate(), "b": MockServer.Gate()]
         let server = MockServer { request in
-            var answer = MockServer.Response(status: 503, headers: ["Retry-After": request.path.contains("/a") ? "60" : "1"])
-            answer.delay = request.path.contains("/a") ? 0 : 0.5
+            let isLong = request.path.contains("/a/")
+            var answer = MockServer.Response(status: 503, headers: ["Retry-After": isLong ? "60" : "1"])
+            answer.gate = gates[isLong ? "a" : "b"]
             return answer
         }
         let client = client(server)
         let long = Endpoint.media(ref: "a", key: "1", version: nil), short = Endpoint.media(ref: "b", key: "1", version: nil)
-        async let first = try? client.data(for: long)
-        async let second = try? client.data(for: short)
-        _ = await (first, second)
+        let first = Task { try? await client.data(for: long) }, second = Task { try? await client.data(for: short) }
+        // Both are on their way before either answer sets a pause.
+        for _ in 0..<2000 where server.requests.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
         #expect(server.requests.count == 2)
+        gates["a"]?.open()
+        _ = await first.value
         let until = try #require(client.hold(on: long)?.retryAt)
         #expect(until - .now > .seconds(50))
+        gates["b"]?.open()
+        _ = await second.value
+        #expect(client.hold(on: long)?.retryAt == until)
+    }
+
+    @Test("Pauses that are over leave the memory")
+    func expired() async throws {
+        var holds = Holds<String>()
+        _ = holds.add(.held(.tooManyRequests, until: .now + .milliseconds(20)), for: "a")
+        #expect(holds.errors.count == 1)
+        try await Task.sleep(for: .milliseconds(50))
+        _ = holds.add(.held(.tooManyRequests, until: .now + .seconds(60)), for: "b")
+        #expect(Array(holds.errors.keys) == ["b"])
+    }
+
+    /// What sends the login check: the look at an address, the start with a session, the end of a sign-in.
+    enum Check: CaseIterable { case address, launch, signIn }
+
+    @Test("A pause of the login check counts for everything that sends it, however the address is written, and sends no login",
+          arguments: Check.allCases)
+    func check(_ asker: Check) async throws {
+        let isBusy = Mutex(asker != .signIn)
+        let archive = FakeArchive.handler()
+        let server = MockServer { request in
+            if request.path == "/api/login" { isBusy.withLock { $0 = true } }
+            return request.path == "/api/auth/check" && isBusy.withLock({ $0 })
+                ? .init(status: 503, headers: ["Retry-After": "60"]) : archive(request)
+        }
+        let stored = StoredSession(server: server.address, cookie: "c", cookieExpires: nil, username: "family", role: .viewer, noDownload: false)
+        let store = FakeArchive.store(vault: MemoryVault(asker == .launch ? stored : nil))
+        let address = server.address.baseURL.absoluteString
+        switch asker {
+        case .address:
+            // The sign-in page of the server is open, and its address is asked for again.
+            isBusy.withLock { $0 = false }
+            try await store.connect(address)
+            isBusy.withLock { $0 = true }
+            await #expect(throws: SessionError.self) { try await store.connect(address) }
+        case .launch:
+            await store.restore()
+            #expect(store.connectionProblem?.retryAt != nil)
+        case .signIn:
+            try await store.connect(address)
+            await #expect(throws: SessionError.self) { try await store.signIn(username: "admin", password: "x") }
+        }
+        let checks = server.requests(to: "/api/auth/check").count, logins = server.requests(to: "/api/login").count
+        for text in [address, address.uppercased() + ":443"] {
+            await #expect(throws: SessionError.self) { try await store.connect(text) }
+        }
+        await #expect(throws: SessionError.self) { try await store.signIn(username: "admin", password: "x") }
+        #expect(server.requests(to: "/api/auth/check").count == checks, "it asked during the pause")
+        #expect(server.requests(to: "/api/login").count == logins, "it spent a login that it could not check")
+        if case .ready = store.phase { #expect(asker == .launch) }
     }
 
     @Test("Continue, Return, paste and a new form wait for the server that asked, and another server stays free")

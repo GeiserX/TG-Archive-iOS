@@ -4,7 +4,16 @@ import Network
 /// The address of one archive server: scheme, host, optional port and optional path prefix, with no trailing
 /// slash. The app builds every URL under it, so a server behind a reverse proxy at `/archive` works.
 struct ServerAddress: Hashable, Sendable, Codable {
+    /// As typed, for the screens.
     let baseURL: URL
+
+    /// Two ways to write one server are equal: the case of the host and the scheme's own port say nothing.
+    static func == (one: Self, other: Self) -> Bool { one.identity == other.identity }
+    func hash(into hasher: inout Hasher) { hasher.combine(identity) }
+
+    private var identity: [String] {
+        [baseURL.scheme ?? "", host.lowercased(), "\(baseURL.port ?? (isHTTPS ? 443 : 80))", baseURL.path()]
+    }
 
     /// What `parse` found in the text the user typed or pasted.
     struct Parsed: Hashable, Sendable {

@@ -169,19 +169,20 @@ enum APIError: Error, Equatable, Sendable {
 
 /// The pauses that servers asked for, by route or by server, each with its error until it is over.
 struct Holds<Key: Hashable & Sendable>: Sendable {
-    private var errors: [Key: APIError] = [:]
+    private(set) var errors: [Key: APIError] = [:]
 
     init() {}
 
     /// The error of a pause that still runs.
-    func error(for key: Key) -> APIError? {
-        errors[key].flatMap { error in error.retryAt.map { $0 > .now } == true ? error : nil }
-    }
+    func error(for key: Key) -> APIError? { errors[key].flatMap { Self.runs($0) ? $0 : nil } }
+
+    private static func runs(_ error: APIError) -> Bool { error.retryAt.map { $0 > .now } ?? false }
 
     /// Keeps the pause an error asks for, if it asks for one, and returns the error that counts: a shorter pause never
     /// replaces a longer one.
     mutating func add(_ error: APIError, for key: Key) -> APIError {
         guard let until = error.retryAt else { return error }
+        errors = errors.filter { Self.runs($0.value) }
         if let running = self.error(for: key), let end = running.retryAt, end > until { return running }
         errors[key] = error
         return error

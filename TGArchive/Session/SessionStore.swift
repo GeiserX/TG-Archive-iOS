@@ -113,10 +113,10 @@ final class SessionStore {
     @ObservationIgnored private var wipeSteps: [@MainActor () async -> Void] = []
     /// The wipe of the session that just ended; a new sign-in waits for it.
     @ObservationIgnored private var teardown: Task<Void, Never>?
-    /// The servers that asked to wait before the next sign-in, and before the next look at their address. Each try makes
-    /// its own client, so the store remembers.
+    /// The servers that asked to wait before the next sign-in, and before the next `GET /api/auth/check`, whoever sends it.
+    /// Each try makes its own client, so the store remembers.
     @ObservationIgnored private var signInHolds = Holds<ServerAddress>()
-    @ObservationIgnored private var connectHolds = Holds<ServerAddress>()
+    @ObservationIgnored private var checkHolds = Holds<ServerAddress>()
 
     private static let log = Logger(subsystem: "io.github.geiserx.tgarchive", category: "session")
 
@@ -237,7 +237,7 @@ final class SessionStore {
             if error == .unauthorized {
                 await sessionEnded(session.client)
             } else if !error.isCancellation {
-                connectionProblem = error
+                connectionProblem = checkHolds.add(error, for: session.stored.server)
             }
         }
     }
@@ -248,14 +248,14 @@ final class SessionStore {
     /// server runs in anonymous mode. Cancelled, it changes nothing, however late the server answers.
     func connect(_ text: String) async throws(SessionError) {
         guard let parsed = ServerAddress.parse(text) else { throw .invalidAddress }
-        if let hold = connectHolds.error(for: parsed.address) { throw .api(hold) }
+        if let hold = checkHolds.error(for: parsed.address) { throw .api(hold) }
         let probe = makeClient(parsed.address, cookie: nil)
         defer { probe.urlSession.finishTasksAndInvalidate() }
         let check: AuthCheck
         do {
             check = try await probe.get(.authCheck)
         } catch {
-            switch connectHolds.add(error, for: parsed.address) {
+            switch checkHolds.add(error, for: parsed.address) {
             case .decoding, .notFound: throw .api(.notAnArchiveServer)
             // Never tried over http instead: a password would then go unprotected without the user's choice.
             case .transport where !parsed.hasScheme && parsed.address.allowsPlainHTTP
@@ -316,7 +316,8 @@ final class SessionStore {
     private func signIn(with credential: Credential) async throws(SessionError) {
         guard !isSigningIn else { throw .busy }
         guard let server = signInServer else { throw .noServer }
-        if let hold = signInHolds.error(for: server) { throw .api(hold) }
+        // A login that cannot be checked now would only spend one of the user's sessions.
+        if let hold = signInHolds.error(for: server) ?? checkHolds.error(for: server) { throw .api(hold) }
         isSigningIn = true
         defer { isSigningIn = false }
 
@@ -359,7 +360,7 @@ final class SessionStore {
         } catch {
             _ = await logout(using: signedIn)
             signedIn.urlSession.invalidateAndCancel()
-            throw .api(signInHolds.add(error, for: server))
+            throw .api(checkHolds.add(error, for: server))
         }
         guard check.authenticated else {
             signedIn.urlSession.invalidateAndCancel()
