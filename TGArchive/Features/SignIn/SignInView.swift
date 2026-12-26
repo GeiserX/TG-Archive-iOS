@@ -18,6 +18,12 @@ struct SignInView: View {
 
     private enum Field: Hashable { case username, password, token }
 
+    /// On an iPad, the focused field and the space the form has above Sign In.
+    private struct FocusedViewport: Equatable {
+        let field: Field
+        let size: CGSize?
+    }
+
     /// The space the form's scroll view gives its content, in whole points: its size and the bottom inset the
     /// keyboard adds.
     private struct FormViewport: Equatable {
@@ -61,18 +67,16 @@ struct SignInView: View {
             ScrollViewReader { proxy in
                 VStack(spacing: 0) {
                     form
-                        .safeAreaInset(edge: .bottom, spacing: 0) {
-                            if pinsSubmit && focus != .token { pinnedSubmit }
-                        }
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { formViewportSize = $0 }
-                        .task(id: focusedTokenViewport) {
-                            guard focusedTokenViewport != nil else { return }
+                        // The focused field in the middle leaves room for the row after it.
+                        .task(id: focusedViewport) {
+                            guard let focusedViewport else { return }
                             // Form can reset its scroll offset while the keyboard and pane are still moving.
                             try? await Task.sleep(for: .milliseconds(300))
-                            guard !Task.isCancelled, focusedTokenViewport != nil else { return }
-                            proxy.scrollTo(Field.token, anchor: .center)
+                            guard !Task.isCancelled else { return }
+                            proxy.scrollTo(focusedViewport.field, anchor: .center)
                         }
-                    if pinsSubmit && focus == .token { pinnedSubmit }
+                    if pinsSubmit { pinnedSubmit }
                 }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { formSize = $0 }
             }
@@ -144,8 +148,9 @@ struct SignInView: View {
         DeviceLayout.isPad && focus != nil && (formSize?.height ?? .infinity) < fullFormHeight
     }
 
-    private var focusedTokenViewport: CGSize? {
-        pinsSubmit && focus == .token ? formViewportSize : nil
+    private var focusedViewport: FocusedViewport? {
+        guard pinsSubmit, let focus else { return nil }
+        return FocusedViewport(field: focus, size: formViewportSize)
     }
 
     private var pinnedSubmit: some View {
