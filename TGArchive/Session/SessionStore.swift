@@ -181,7 +181,7 @@ final class SessionStore {
         }
         guard let stored, stored.id == current else {
             // An app that was closed in the middle of a sign-out has left them, or the Keychain did not delete the login.
-            deleteStored()
+            if stored != nil || current != nil { deleteStored() }
             cache.removeAllCachedResponses()
             await files.clear()
             phase = .connect
