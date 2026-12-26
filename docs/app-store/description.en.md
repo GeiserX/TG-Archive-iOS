@@ -30,9 +30,9 @@ WHAT YOU CAN DO
 - Search every message you can see and jump to the hit inside its chat.
 
 PRIVATE BY DESIGN
-- Your archive comes only from the server you enter. The app sends nothing to the developer. Locations without an archived map picture show a map from Apple Maps.
+- Your archive comes only from the server you enter. The app sends nothing to the developer. If a location has no archived map picture to show, the app loads a map from Apple. Links, and locations you tap, open outside the app.
 - No accounts of its own, no ads, no analytics, no tracking.
-- Your session is kept in the iOS Keychain on this device. Signing out removes it, clears the cache and asks your server to end the session.
+- Your session is kept in the iOS Keychain on this device. Signing out removes it, clears the cache and asks your server to end the session. Copies you saved or shared stay.
 - Read-only: the app never changes your archive.
 
 WHAT YOU NEED

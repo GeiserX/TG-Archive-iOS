@@ -72,7 +72,7 @@
 "signin.token.prompt" = "Share link or token";
 "signin.token.footer" = "Paste the whole link or only its token.";
 "signin.submit" = "Sign In";
-"signin.footer.oneSession" = "Archive TG keeps one session on your server and asks it to end that session when you sign out, so it never pushes out your browser's session.";
+"signin.footer.oneSession" = "Archive TG keeps one login on this device. When you sign out, it asks your server to end that session.";
 "signin.notice.expired" = "Your session expired. Sign in again.";
 "signin.notice.localSignOut" = "Your server didn't confirm the sign-out, so your session there may still be active until it expires.";
 
@@ -226,7 +226,7 @@
 "chat.album.position %lld %lld" = "Item %lld of %lld";
 "chat.unavailable" = "This chat is no longer available to this login";
 "chat.unavailable.ok" = "OK";
-"chat.hit.gone" = "This message is no longer available. The chat opened at another one.";
+"chat.hit.gone" = "The requested message could not be opened.";
 "chat.play" = "Play";
 "chat.transcript" = "Transcript";
 "chat.transcript.more" = "Show more";

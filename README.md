@@ -10,13 +10,13 @@ Archive TG is part of the open-source Telegram-Archive project and is independen
 
 ## Features
 
-- **Your server.** Your archive comes only from the address you enter, through the server's [documented API](https://github.com/GeiserX/Telegram-Archive/blob/main/docs/reference/api.md). A location without an archived map picture shows a map from Apple Maps. No analytics, ads or tracking ([privacy policy](PRIVACY.md)).
+- **Your server.** Your archive comes only from the address you enter, through the server's [documented API](https://github.com/GeiserX/Telegram-Archive/blob/main/docs/reference/api.md). If a location has no archived map picture to show, the app loads a map from Apple. Links, and locations you tap, open outside the app. No analytics, ads or tracking ([privacy policy](PRIVACY.md)).
 - **Three ways in.** A viewer account, a pasted share link, or nothing at all when the server runs in anonymous mode.
 - **Chat list.** Previews, folders, archived chats, forum topics, server-side title search, pull to refresh.
 - **Every message kind.** Formatted text, replies, forwards, reactions, polls, locations, venues, contacts, stickers, pinned messages, service rows, and marks for messages that were edited or deleted after the backup saved them.
 - **Media.** Zoomable photos, videos and round videos through AVKit, voice notes and audio with their transcripts, documents in Quick Look, and the share sheet when the login allows downloads.
 - **Search.** Every message the login can see, with a jump to the hit inside its chat.
-- **One clean session.** The session cookie lives in the Keychain on this device. The app holds one server session and asks the server to end it when you sign out, so it never pushes out a browser session.
+- **One login per device.** The session cookie lives in the Keychain on this device. When you sign out, the app deletes it and asks the server to end the session.
 - **Native.** SwiftUI, Swift 6, iOS 18, iPhone and iPad, English and Spanish, no third-party packages, no web views.
 
 ## Quick start

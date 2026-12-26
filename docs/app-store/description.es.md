@@ -30,9 +30,9 @@ QUÉ PUEDES HACER
 - Buscar en todos los mensajes que puedes ver y saltar al resultado dentro de su chat.
 
 PRIVADO POR DISEÑO
-- Tu archivo llega solo del servidor que escribes. La app no envía nada al desarrollador. Las ubicaciones sin imagen de mapa archivada muestran un mapa de Mapas de Apple.
+- Tu archivo llega solo del servidor que escribes. La app no envía nada al desarrollador. Si una ubicación no tiene una imagen de mapa archivada que mostrar, la app carga un mapa de Apple. Los enlaces, y las ubicaciones que tocas, se abren fuera de la app.
 - Sin cuentas propias, sin anuncios, sin analíticas, sin seguimiento.
-- Tu sesión se guarda en el llavero de iOS de este dispositivo. Al cerrar sesión, la app la elimina, borra la caché y pide a tu servidor que termine la sesión.
+- Tu sesión se guarda en el llavero de iOS de este dispositivo. Al cerrar sesión, la app la elimina, borra la caché y pide a tu servidor que termine la sesión. Las copias que guardaste o compartiste se quedan.
 - Solo lectura: la app nunca modifica tu archivo.
 
 QUÉ NECESITAS
