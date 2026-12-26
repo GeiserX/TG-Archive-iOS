@@ -12,6 +12,9 @@ struct LocationCell: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.displayScale) private var displayScale
 
+    /// The words stand in the map's place, so VoiceOver says them too.
+    @State private var saysUnavailable = false
+
     private let height: CGFloat = 150
 
     var body: some View {
@@ -74,12 +77,22 @@ struct LocationCell: View {
     private var picture: some View {
         if let picture = content.mapPicture, !context.noDownload {
             RemoteImage(endpoint: picture.original(in: context.ref),
-                        maxPixelSize: Int((MediaFrame.maxWidth * displayScale).rounded(.up))) { image in
+                        maxPixelSize: Int((MediaFrame.maxWidth * displayScale).rounded(.up)),
+                        limit: MediaLoader.largestOriginal) { image in
                 // The server's map picture is centred on the point.
                 image.resizable().scaledToFill()
                     .overlay { MapPin() }
             } placeholder: { failure in
-                if failure == nil { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { map }
+                switch failure {
+                case nil:
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .some(let failure) where content.hasPoint && (failure == .heldBack || failure.isPause):
+                    // Apple's map would take the data that Low Data Mode saves here. During a pause that the server asked
+                    // for nothing is sent, so the app cannot tell whether that mode is on.
+                    Rectangle().fill(.quaternary.opacity(0.6)).overlay { MapPin() }
+                default:
+                    map
+                }
             }
         } else {
             map
@@ -106,6 +119,8 @@ struct LocationCell: View {
             .foregroundStyle(Color.bubbleMeta)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.quaternary.opacity(0.6))
+            .onAppear { saysUnavailable = true }
+            .onDisappear { saysUnavailable = false }
         }
     }
 
@@ -115,7 +130,7 @@ struct LocationCell: View {
         case .geoLive: String(localized: "preview.kind.liveLocation")
         default: String(localized: "preview.kind.location")
         }
-        let missing = content.mapPicture == nil ? content.unavailableText : nil
+        let missing = saysUnavailable ? content.unavailableText : nil
         let parts = [kind, content.title, content.address ?? content.coordinates, missing,
                      footer?.accessibilityText]
         return Text(verbatim: parts.compactMap(\.self).joined(separator: ", "))

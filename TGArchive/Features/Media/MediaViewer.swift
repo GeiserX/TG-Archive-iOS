@@ -139,6 +139,9 @@ private struct VideoViewer: View {
 
     @State private var player: AVPlayer?
     @State private var looper: AVPlayerLooper?
+    /// The server asked for a pause, so nothing plays before it is over.
+    @State private var hold: APIError?
+    @State private var tries = 0
 
     var body: some View {
         Group {
@@ -146,13 +149,24 @@ private struct VideoViewer: View {
                 VideoPlayer(player: player)
                     .accessibilityLabel(Text(label))
                     .accessibilityIdentifier("media.viewer.video")
+            } else if let hold {
+                VStack(spacing: 16) {
+                    MediaStatusTile(failure: .failed(hold))
+                        .frame(maxWidth: 260, maxHeight: 160)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    RetryButton(until: hold.retryAt) { tries += 1 }
+                        .buttonStyle(.bordered)
+                }
             } else {
                 ProgressView().tint(.white)
             }
         }
-        .task(id: target) {
+        .task(id: tries) {
             guard !Task.isCancelled else { return }
-            let asset = PlayerFactory.asset(for: target.media.original(in: target.ref), client: client)
+            let endpoint = target.media.original(in: target.ref)
+            hold = client.hold(on: endpoint)
+            guard hold == nil else { return }
+            let asset = PlayerFactory.asset(for: endpoint, client: client)
             let item = AVPlayerItem(asset: asset)
             if target.media.type == .animation {
                 let queue = AVQueuePlayer()

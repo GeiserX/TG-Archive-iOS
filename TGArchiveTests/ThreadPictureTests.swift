@@ -449,7 +449,7 @@ struct ThreadPictureTests {
     }
 
     /// A window's pixels, one per point.
-    private struct Pixels {
+    struct Pixels {
         let width: Int
         let height: Int
         private var bytes: [UInt8]

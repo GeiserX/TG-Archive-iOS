@@ -163,6 +163,40 @@ struct MediaLoaderTests {
         await #expect(throws: MediaFailure.heldBack) { try await shownSides() }
     }
 
+    @Test("A picture that someone opened has no limit")
+    func noLimit() async throws {
+        let file = Self.original + Data(count: MediaLoader.largestOriginal)
+        server.respond { _ in .init(status: 200, body: file) }
+        #expect(try await loader().image(for: .media(ref: "r", key: "1_photo"), maxPixelSize: 4096).longSide > 0)
+    }
+
+    @Test("An error whose body is announced over the limit, or breaks off, is still that error", arguments: [401, 503],
+          [(true, MediaLoader.largestOriginal), (false, MediaLoader.largestOriginal), (true, nil)])
+    func announcedError(status: Int, load: (breaks: Bool, limit: Int?)) async {
+        let breaks = load.breaks
+        server.respond { _ in
+            var answer = MockServer.Response(status: status, headers: ["Retry-After": "60"], body: Data(count: breaks ? 10 : 100_000))
+            if !breaks { answer.headers["Content-Length"] = "\(MediaLoader.largestOriginal + 1)" }
+            // Without a type the system holds a short answer back to guess one, and the break would hide the headers.
+            answer.headers["Content-Type"] = "application/json"
+            answer.breaks = breaks
+            return answer
+        }
+        let loader = loader()
+        do throws(MediaFailure) {
+            _ = try await loader.image(for: .media(ref: "r", key: "1_photo"), maxPixelSize: 800, limit: load.limit)
+            Issue.record("no error")
+        } catch {
+            if status == 401 {
+                #expect(error == .sessionEnded)
+            } else if case let .failed(error) = error {
+                #expect(error.retryAt != nil, "the pause is lost")
+            } else {
+                Issue.record("it says \(error)")
+            }
+        }
+    }
+
     @Test("In Low Data Mode a thread loads no original on its own; opening the photo still does")
     func lowDataMode() async throws {
         server.respond { .init(status: 200, body: $0.path.contains("/thumb") ? Self.thumbnail : Self.original) }
@@ -445,6 +479,35 @@ struct MediaLoaderTests {
         #expect(!FileManager.default.fileExists(atPath: root.path(percentEncoded: false)))
     }
 
+    @Test("A download that finishes after the sign-out puts no file in its place, and replaces none of the next session")
+    @MainActor func lateDownload() async throws {
+        let old = APIClient(server: server.address, cookie: "old", configuration: MockServer.configuration(), cache: MockServer.cache())
+        let new = APIClient(server: server.address, cookie: "new", configuration: MockServer.configuration(), cache: MockServer.cache())
+        let store = FakeArchive.store(vault: MemoryVault(StoredSession(
+            server: server.address, cookie: "old", cookieExpires: nil, username: "family", role: .viewer, noDownload: false)))
+        server.respond { _ in .json(#"{"authenticated": true, "auth_required": true, "role": "viewer"}"#) }
+        await store.restore()
+        guard case let .ready(session) = store.phase else { Issue.record("no session"); return }
+        func finished(_ text: String) throws -> URL {
+            let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            try Data(text.utf8).write(to: file)
+            return file
+        }
+        let target = store.files.destination(ref: "r", key: "1_document", fileName: "plan.pdf")
+        // The bytes are here, and the move into place comes only after the server ended the session.
+        let late = try finished("old")
+        await store.sessionEnded(session.client)
+        #expect(throws: MediaFailure.failed(.transport(.cancelled))) { try store.files.place(late, at: target, from: session.client) }
+        #expect(!FileManager.default.fileExists(atPath: target.path(percentEncoded: false)))
+
+        try store.files.place(finished("new"), at: target, from: new)
+        old.end()
+        #expect(throws: MediaFailure.self) { try store.files.place(late, at: target, from: old) }
+        #expect(try String(contentsOf: target, encoding: .utf8) == "new")
+        store.files.wipe()
+        try FileManager.default.removeItem(at: late)
+    }
+
     @Test("A file name of dots, spaces or slashes lands in its own folder and deletes no other file",
           arguments: ["..", ".", " ..", ". .", " . . ", "   ", "/", "//", "../", "a/ ..", "1543569123_ ..", "1543569123_..",
                       "\u{00A0}..", "\\.."])
@@ -520,7 +583,7 @@ struct MediaWipeTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "installMarker")
         let store = SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(),
-                                 cache: MockServer.cache())
+                                 cache: MockServer.cache(), files: FakeArchive.files())
         await store.restore()
         let media = try #require(try ThreadFixture.decode(
             #"{"id": 1, "date": "2026-02-01T10:00:00Z", "media": {"id": "1_photo", "type": "photo", "width": 1200, "height": 600}}"#).media)
@@ -619,7 +682,7 @@ struct MediaWipeTests {
         let loads = load(8, from: loader)
         try await waitForThree(server, asked: 8)
         // Another sign-in releases the old session on a path of its own.
-        if opensTheDemo { await store.startDemo() } else { await store.signOut() }
+        if opensTheDemo { try await store.startDemo() } else { await store.signOut() }
         #expect(server.requests(to: "/api/logout").count == 1)
         #expect(originals(of: server) == 3, "a waiting photo started during the sign-out")
         for load in loads {
@@ -654,7 +717,7 @@ struct MediaWipeTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "installMarker")
         let store = SessionStore(vault: vault, defaults: defaults, configuration: MockServer.configuration(),
-                                 cache: MockServer.cache())
+                                 cache: MockServer.cache(), files: FakeArchive.files())
         await store.restore()
         guard case let .ready(session) = store.phase else {
             Issue.record("expected a ready session, got \(store.phase)")
@@ -663,7 +726,7 @@ struct MediaWipeTests {
         let loader = MediaLoader.current(for: session, in: store)
         #expect(MediaLoader.current(for: session, in: store) === loader)
 
-        let marker = FileStore.shared.root.appending(path: "ref/1_document/file.txt")
+        let marker = store.files.root.appending(path: "ref/1_document/file.txt")
         try FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("x".utf8).write(to: marker)
 

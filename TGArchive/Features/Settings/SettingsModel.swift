@@ -43,7 +43,7 @@ final class SettingsModel {
     func clearCache(_ session: Session, store: SessionStore) async {
         session.client.cache.removeAllCachedResponses()
         await MediaLoader.current(for: session, in: store).purge()
-        FileStore.shared.wipe()
+        await store.files.clear()
         cacheCleared = true
     }
 

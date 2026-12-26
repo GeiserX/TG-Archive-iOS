@@ -6,6 +6,8 @@
 "api.error.forbidden" = "Las descargas están desactivadas para este acceso.";
 "api.error.notFound" = "Este chat ya no está disponible para este acceso.";
 "api.error.rateLimited" = "Demasiados intentos de inicio de sesión desde tu red. Espera unos 5 minutos.";
+"api.error.rateLimited.held" = "Demasiados intentos de inicio de sesión desde tu red.";
+"api.error.tooManyRequests" = "Tu servidor recibe demasiadas peticiones. Espera un momento.";
 "api.error.badRequest" = "Tu servidor no ha aceptado esta petición.";
 "api.error.setupRequired" = "Tu servidor no tiene ningún modo de inicio de sesión configurado.";
 "api.error.serverUnavailable" = "Tu servidor no puede conectar con su base de datos.";
@@ -70,9 +72,9 @@
 "signin.token.prompt" = "Enlace compartido o token";
 "signin.token.footer" = "Pega el enlace completo o solo su token.";
 "signin.submit" = "Iniciar sesión";
-"signin.footer.oneSession" = "Archive TG mantiene una sola sesión en tu servidor y la cierra cuando sales, así que nunca expulsa la sesión de tu navegador.";
+"signin.footer.oneSession" = "Archive TG guarda un solo inicio de sesión en este dispositivo. Al cerrar sesión, pide a tu servidor que termine esa sesión.";
 "signin.notice.expired" = "Tu sesión ha caducado. Vuelve a iniciar sesión.";
-"signin.notice.localSignOut" = "No se pudo contactar con tu servidor al cerrar la sesión, así que allí sigue abierta hasta que caduque.";
+"signin.notice.localSignOut" = "Tu servidor no ha confirmado el cierre de sesión, así que tu sesión puede seguir activa allí hasta que caduque.";
 
 /* Tabs. */
 "tab.chats" = "Chats";
@@ -110,7 +112,7 @@
 "settings.about" = "Acerca de";
 "settings.signOut" = "Cerrar sesión";
 "settings.signOut.confirm.title" = "¿Cerrar sesión en este servidor?";
-"settings.signOut.confirm.message" = "Archive TG cierra su sesión en tu servidor y elimina de este dispositivo tu inicio de sesión, su caché y las copias temporales de archivos. La dirección del servidor y el usuario se quedan para rellenarlos la próxima vez. Los archivos que guardaste en otro sitio se quedan donde los guardaste.";
+"settings.signOut.confirm.message" = "Archive TG pide a tu servidor que cierre su sesión y elimina de este dispositivo tu inicio de sesión, su caché y las copias temporales de archivos. La dirección del servidor y el usuario se quedan para rellenarlos la próxima vez. Los archivos que guardaste en otro sitio se quedan donde los guardaste.";
 "settings.disconnect" = "Desconectar";
 "settings.disconnect.confirm.title" = "¿Desconectar de este servidor?";
 "settings.disconnect.confirm.message" = "Archive TG elimina de este dispositivo su caché y las copias temporales de archivos. La dirección del servidor se queda para rellenarla la próxima vez. Los archivos que guardaste en otro sitio se quedan donde los guardaste.";
@@ -224,6 +226,7 @@
 "chat.album.position %lld %lld" = "Elemento %lld de %lld";
 "chat.unavailable" = "Este chat ya no está disponible para este acceso";
 "chat.unavailable.ok" = "Aceptar";
+"chat.hit.gone" = "No se pudo abrir el mensaje solicitado.";
 "chat.play" = "Reproducir";
 "chat.transcript" = "Transcripción";
 "chat.transcript.more" = "Ver más";

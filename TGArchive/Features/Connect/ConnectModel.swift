@@ -7,6 +7,7 @@ final class ConnectModel {
     var address: String
     private(set) var isConnecting = false
     private(set) var error: SessionError?
+    @ObservationIgnored private var probe: Task<Result<Void, SessionError>, Never>?
 
     init(address: String = "") {
         self.address = address
@@ -24,16 +25,39 @@ final class ConnectModel {
     @discardableResult
     func connect(using store: SessionStore, retrying: Bool = false) async -> Bool {
         guard canConnect else { return false }
+        return await run(keepsError: retrying) { [address] () async throws(SessionError) in try await store.connect(address) }
+    }
+
+    /// Opens the demo. True when the store shows it.
+    func startDemo(using store: SessionStore) async -> Bool {
+        guard !isConnecting else { return false }
+        return await run(keepsError: false) { () async throws(SessionError) in try await store.startDemo() }
+    }
+
+    private func run(keepsError: Bool, _ work: @escaping @MainActor () async throws(SessionError) -> Void) async -> Bool {
         isConnecting = true
-        if !retrying { error = nil }
+        if !keepsError { error = nil }
         defer { isConnecting = false }
-        do {
-            try await store.connect(address)
+        let task = Task { () async -> Result<Void, SessionError> in
+            do throws(SessionError) {
+                return .success(try await work())
+            } catch {
+                return .failure(error)
+            }
+        }
+        probe = task
+        switch await task.value {
+        case .success:
             return true
-        } catch {
-            self.error = error
+        case let .failure(error):
+            if !task.isCancelled { self.error = error }
             return false
         }
+    }
+
+    /// The user left the screen. An answer that still comes moves nothing, and no demo opens.
+    func cancel() {
+        probe?.cancel()
     }
 
     /// What `PasteButton` hands over: the first non-empty string becomes the address and is probed at once.

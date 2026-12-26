@@ -39,15 +39,20 @@ struct ConnectView: View {
                 }
             }
             .readableContentWidth()
-            .errorBanner(errorMessage, retry: retry)
+            .errorBanner(errorMessage, until: model.error?.retryAt, retry: retry)
             // An iPad window draws its controls in the top-leading corner. The bar, empty here, keeps the
             // banner below them.
             .toolbar(DeviceLayout.isPad ? .visible : .automatic, for: .navigationBar)
             .toolbar {
                 if let onCancel {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(action: onCancel) { Text("common.cancel") }
-                            .accessibilityIdentifier("connect.cancel")
+                        Button {
+                            model.cancel()
+                            onCancel()
+                        } label: {
+                            Text("common.cancel")
+                        }
+                        .accessibilityIdentifier("connect.cancel")
                     }
                 }
             }
@@ -126,8 +131,7 @@ struct ConnectView: View {
             Button {
                 addressFocused = false
                 Task { @MainActor in
-                    await store.startDemo()
-                    onConnected?()
+                    if await model.startDemo(using: store) { onConnected?() }
                 }
             } label: {
                 Label { Text("connect.demo") } icon: { Image(systemName: "sparkles.rectangle.stack") }

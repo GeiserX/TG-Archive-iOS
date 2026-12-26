@@ -113,7 +113,8 @@ struct ChatView: View {
         .background { Color.threadBackground.ignoresSafeArea() }
         .overlay { emptyState }
         .overlay(alignment: .bottomTrailing) { jumpButton }
-        .errorBannerOverThread(shownError, retry: retry)
+        .errorBannerOverThread(shownError, notice: settled && model.missedAnchor ? String(localized: "chat.hit.gone") : nil,
+                               closeNotice: { model.forgetMissedAnchor() }, retry: retry)
         .navigationTitle(Text(verbatim: navigationTitle))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -441,6 +442,7 @@ struct ChatView: View {
             if !Task.isCancelled, !model.window.hasNewer {
                 // The way back to a search hit ends here: a turn of the device keeps the end.
                 userScrolled = true
+                model.forgetMissedAnchor()
                 await pinNewest()
             }
             // A second tap has put its own here.

@@ -237,14 +237,25 @@ extension Poll {
     /// One row per answer with its share of the voters, in the poll's order.
     var rows: [PollRow] {
         let results = self.results?.results ?? []
-        let counted = results.compactMap(\.voters).reduce(0, +)
-        let total = max(self.results?.totalVoters ?? 0, counted)
+        // As `Double`, which holds any sum of them, so that each answer keeps its share.
+        let counted = results.compactMap(\.voters).reduce(0.0) { $0 + Double(max($1, 0)) }
+        let total = max(Double(self.results?.totalVoters ?? 0), counted)
         return (answers ?? []).enumerated().map { index, answer in
             let result = results.first { $0.option != nil && $0.option == answer.option }
-            let voters = result?.voters
+            let voters = result?.voters.flatMap { $0 < 0 ? nil : $0 }
             return PollRow(id: index, text: answer.text ?? "", voters: voters,
-                           fraction: total > 0 ? Double(voters ?? 0) / Double(total) : 0,
+                           fraction: total > 0 ? Double(voters ?? 0) / total : 0,
                            isCorrect: result?.correct == true)
+        }
+    }
+}
+
+private extension [Int] {
+    /// The sum of counts from a server. A negative one says nothing, and a sum that does not fit stops at the largest number.
+    var boundedSum: Int {
+        reduce(0) { sum, count in
+            let (total, isTooLarge) = sum.addingReportingOverflow(Swift.max(count, 0))
+            return isTooLarge ? .max : total
         }
     }
 }
@@ -277,7 +288,7 @@ struct ReactionSummary: Equatable, Sendable {
             Chip(emoji: reaction.emoji.hasPrefix("custom_") ? nil : reaction.emoji, count: reaction.count,
                  id: reaction.emoji)
         }
-        takenBack = (removed ?? []).map { max(0, $0.count) }.reduce(0, +)
+        takenBack = (removed ?? []).map(\.count).boundedSum
     }
 
     var isEmpty: Bool { chips.isEmpty && takenBack == 0 }

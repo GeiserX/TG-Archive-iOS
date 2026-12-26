@@ -17,6 +17,8 @@ final class MockServer: Sendable {
         var delay: TimeInterval = 0
         /// When set, the answer waits until the test opens it.
         var gate: Gate?
+        /// The connection breaks after the headers and the body.
+        var breaks = false
         /// How many times the body is sent, 0.1 s apart, until the app stops the transfer.
         var repeats = 1
 
@@ -146,6 +148,16 @@ final class MockURLProtocol: URLProtocol {
         }
         let http = HTTPURLResponse(url: url, statusCode: response.status, httpVersion: "HTTP/1.1",
                                    headerFields: response.headers)!
+        if response.breaks {
+            client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: response.body)
+            let timer = Timer(timeInterval: 0.2, repeats: false) { [weak self] _ in
+                guard let self else { return }
+                self.client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            }
+            self.timer = timer
+            return RunLoop.current.add(timer, forMode: .common)
+        }
         if response.repeats > 1 {
             client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
             return send(response.body, times: response.repeats, from: server)

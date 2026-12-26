@@ -29,7 +29,10 @@ final class ChatListModel {
     @ObservationIgnored let client: APIClient
     /// Told about a 401, the only error that leaves the screen. The view points it at `SessionStore`.
     @ObservationIgnored var sessionEnded: @MainActor (APIClient) async -> Void
+    @ObservationIgnored private var hasEnded = false
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    /// What Retry repeats: the first page, or the one after the rows.
+    @ObservationIgnored private var firstPageFailed = false
     /// Bumped by every load; an answer for an older one is dropped.
     @ObservationIgnored private var generation = 0
 
@@ -61,10 +64,10 @@ final class ChatListModel {
         await run { generation in await self.loadPage(query, offset: offset, generation: generation) }
     }
 
-    /// After an error: the next page when rows show, else the first. The error stays until the answer.
+    /// After an error: the load that failed again. The error stays until the answer.
     func retry() async {
         let query = appliedQuery ?? Query()
-        if chats.isEmpty {
+        if chats.isEmpty || firstPageFailed {
             await run { generation in await self.loadFirstPage(query, generation: generation) }
         } else {
             let offset = chats.count
@@ -107,7 +110,7 @@ final class ChatListModel {
         do {
             let first = try await page
             let (counted, listed) = await (count, folderList)
-            guard isCurrent(generation) else { return }
+            guard isCurrent(generation), !hasEnded else { return }
             chats = Self.unique(first.chats)
             hasMore = first.hasMore
             appliedQuery = query
@@ -116,13 +119,14 @@ final class ChatListModel {
             if let listed { folders = listed.folders }
         } catch {
             _ = await (count, folderList)
-            guard isCurrent(generation) else { return }
+            guard isCurrent(generation), !hasEnded else { return }
             // A failed refresh keeps the rows it would have replaced; a failed new query shows none.
             if appliedQuery != query {
                 chats = []
                 hasMore = false
             }
             appliedQuery = query
+            firstPageFailed = true
             await fail(error as? APIError ?? APIError.from(transport: error))
         }
     }
@@ -137,6 +141,7 @@ final class ChatListModel {
             error = nil
         } catch {
             guard isCurrent(generation) else { return }
+            firstPageFailed = false
             await fail(error)
         }
     }
@@ -144,7 +149,7 @@ final class ChatListModel {
     private func fail(_ error: APIError) async {
         guard !error.isCancellation else { return }
         if error == .unauthorized {
-            await sessionEnded(client)
+            await endSession()
             return
         }
         self.error = error
@@ -155,9 +160,16 @@ final class ChatListModel {
         do {
             return try await client.get(endpoint)
         } catch {
-            if error == .unauthorized { await sessionEnded(client) }
+            if error == .unauthorized { await endSession() }
             return nil
         }
+    }
+
+    /// Once: the list and its side requests can all get the 401.
+    private func endSession() async {
+        guard !hasEnded else { return }
+        hasEnded = true
+        await sessionEnded(client)
     }
 
     private func endpoint(_ query: Query, offset: Int) -> Endpoint {

@@ -30,6 +30,11 @@ final class AudioPlayback {
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var failObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var statusObserver: NSKeyValueObservation?
+    @ObservationIgnored private var pauseObserver: NSKeyValueObservation?
+    /// Runs when the server answers 401, before the file plays or in the middle.
+    @ObservationIgnored private var unauthorized: @MainActor () async -> Void = {}
     @ObservationIgnored private var loading: Task<Void, Never>?
 
     @ObservationIgnored private let makePlayer: (AVPlayerItem) -> AVPlayer
@@ -63,13 +68,19 @@ final class AudioPlayback {
     /// Play from the start or where it paused, or pause. `unauthorized` runs when the server answers 401.
     func toggle(_ endpoint: Endpoint, client: APIClient, knownDuration: Double?,
                 unauthorized: @escaping @MainActor () async -> Void = {}) {
+        // AVFoundation knows nothing of a pause that the server asked for, so nothing starts meanwhile. A player that is
+        // there stays, and goes on from its place later.
+        if !isActive, client.hold(on: endpoint) != nil {
+            state = .failed
+            return
+        }
         switch state {
         case .playing, .loading:
             pause()
         case .paused:
             resume()
-        case .idle where player != nil:
-            // Played to its end, and back at the start.
+        case .idle where player != nil, .failed where player != nil:
+            // Played to its end and back at the start, or kept during a pause of the server.
             resume()
         case .idle, .unsupported, .failed:
             start(endpoint, client: client, knownDuration: knownDuration, unauthorized: unauthorized)
@@ -91,6 +102,10 @@ final class AudioPlayback {
         timeObserver = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = nil
+        statusObserver = nil
+        pauseObserver = nil
         player?.pause()
         player = nil
         if state != .unsupported && state != .failed { state = .idle }
@@ -102,6 +117,7 @@ final class AudioPlayback {
     private func start(_ endpoint: Endpoint, client: APIClient, knownDuration: Double?,
                        unauthorized: @escaping @MainActor () async -> Void) {
         stop()
+        self.unauthorized = unauthorized
         Self.takeOver(self)
         state = .loading
         let asset = PlayerFactory.asset(for: endpoint, client: client)
@@ -116,6 +132,9 @@ final class AudioPlayback {
             case .unauthorized:
                 self.state = .failed
                 await unauthorized()
+            case .playable where client.hold(on: endpoint) != nil:
+                // It came while the file was loading.
+                self.state = .failed
             case let .playable(seconds):
                 self.duration = seconds ?? knownDuration
                 self.play(asset)
@@ -133,8 +152,31 @@ final class AudioPlayback {
             MainActor.assumeIsolated { self?.tick(time) }
         }
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,
-                                                             object: item, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.finish() }
+                                                             object: item, queue: .main) { [weak self] note in
+            let ended = (note.object as AnyObject?).map { ObjectIdentifier($0) }
+            MainActor.assumeIsolated { if let self, self.plays(ended) { self.finish() } }
+        }
+        // A file can stop loading in the middle, or once it is played again. An item that failed never plays again, so
+        // the next tap starts with a new one.
+        failObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification,
+                                                              object: item, queue: .main) { [weak self] note in
+            let failed = (note.object as AnyObject?).map { ObjectIdentifier($0) }
+            let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? any Error
+            MainActor.assumeIsolated { self?.fail(error, of: failed) }
+        }
+        statusObserver = item.observe(\.status, options: .initial) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            let failed = ObjectIdentifier(item), error = item.error
+            Task { @MainActor in self?.fail(error, of: failed) }
+        }
+        // iOS pauses the player for a phone call, or when the headphones go. While it only waits for data it is not paused.
+        pauseObserver = player.observe(\.timeControlStatus) { [weak self] player, _ in
+            let paused = ObjectIdentifier(player)
+            Task { @MainActor in
+                guard let self, let player = self.player, ObjectIdentifier(player) == paused,
+                      player.timeControlStatus == .paused, player.rate == 0, self.state == .playing else { return }
+                self.state = .paused
+            }
         }
         state = .playing
         player.play()
@@ -161,6 +203,19 @@ final class AudioPlayback {
         state = .idle
         elapsed = 0
         progress = 0
+    }
+
+    /// What is told about an item can arrive once another one plays.
+    private func plays(_ item: ObjectIdentifier?) -> Bool {
+        player?.currentItem.map { ObjectIdentifier($0) } == item && item != nil
+    }
+
+    func fail(_ error: (any Error)?, of item: ObjectIdentifier?) {
+        guard plays(item) else { return }
+        stop()
+        state = .failed
+        guard let error, PlayerFactory.readiness(for: error) == .unauthorized else { return }
+        Task { [unauthorized] in await unauthorized() }
     }
 
     private static func takeOver(_ playback: AudioPlayback) {

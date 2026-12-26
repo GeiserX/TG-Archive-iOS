@@ -140,6 +140,7 @@ final class SplitLayoutTests: DemoTestCase {
 
         field.tap()
         XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard any more")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard on the screen to close")
         // The next hit in the same chat: a new thread at another message.
         let chat = hit.identifier.split(separator: ".").dropLast().joined(separator: ".")
         let second = elements(prefixed: chat + ".").element(boundBy: 1)
@@ -191,8 +192,10 @@ final class SplitLayoutTests: DemoTestCase {
             field.tap()
         }
         XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard any more")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard on the screen to close")
 
         tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
+        assertNoKeyboard(over: "the forum")
         try goBackInTheSidebar(from: "Maker Space")
         assertKeyboardStaysClosed()
         XCTAssertEqual(rows.count, 2, "the list lost its filter after the forum")
@@ -204,6 +207,7 @@ final class SplitLayoutTests: DemoTestCase {
         field.typeText("\n")
         XCTAssertFalse(searchGetsFocus(), "Return did not close the keyboard")
         tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
+        assertNoKeyboard(over: "the forum")
         try goBackInTheSidebar(from: "Maker Space")
         assertKeyboardStaysClosed()
         field.tap()
@@ -274,6 +278,53 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(submit.isHittable, "Sign In is unreachable while entering a password")
         submit.tap()
         XCTAssertTrue(element("banner.message").waitForExistence(timeout: 10), "Sign In did not submit")
+    }
+
+    /// The username field is tapped where the form opens, with no scroll by hand: that is where Sign In covered half
+    /// of it and hid the password.
+    func testAccountFieldsStayWholeAboveTheLandscapeKeyboard() throws {
+        try launchSignedOut()
+        openSignIn()
+        rotate(to: .landscapeLeft)
+
+        let username = app.textFields["signin.username"]
+        let password = app.secureTextFields["signin.password"]
+        username.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
+        assertWhole([username, password], while: "the username has the keyboard")
+
+        username.typeText("\n")
+        assertWhole([password], while: "the password has the keyboard")
+        password.typeText("not-the-demo-password")
+        assertWhole([password], while: "a password is typed")
+    }
+
+    /// Fails unless every field settles whole between the navigation bar and Sign In, with Sign In above the keyboard.
+    private func assertWhole(_ fields: [XCUIElement], while state: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        let submit = app.buttons["signin.submit"]
+        func problem() -> String? {
+            let top = app.navigationBars.firstMatch.frame.maxY, keyboard = app.keyboards.firstMatch
+            guard keyboard.exists, submit.exists else { return "no keyboard or no Sign In" }
+            guard submit.frame.maxY <= keyboard.frame.minY + 1 else {
+                return "Sign In at \(submit.frame) is behind the keyboard at \(keyboard.frame)"
+            }
+            for field in fields {
+                guard field.exists else { return "\(field) is not on screen" }
+                let frame = field.frame
+                if frame.isEmpty || frame.minY < top || frame.maxY > submit.frame.minY {
+                    return "\(field) at \(frame) is not whole between \(top) and Sign In at \(submit.frame)"
+                }
+            }
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(5)
+        var found = problem()
+        while found != nil && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            found = problem()
+        }
+        XCTAssertNil(found, "while \(state)", file: file, line: line)
     }
 
     func testShareLinkFieldAndSignInStayVisibleWhenTurningWithTheKeyboardOpen() throws {
@@ -366,6 +417,13 @@ final class SplitLayoutTests: DemoTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         } while Date() < deadline
         return searchHasFocus
+    }
+
+    /// The keyboard itself: the search field is not on every screen. It goes, and does not come back in the next 1.5 seconds.
+    private func assertNoKeyboard(over screen: String, line: UInt = #line) {
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "the keyboard is open over \(screen)", line: line)
+        XCTAssertFalse(keyboard.waitForExistence(timeout: 1.5), "the keyboard came back over \(screen)", line: line)
     }
 
     private func goBackInTheSidebar(from title: String, line: UInt = #line) throws {

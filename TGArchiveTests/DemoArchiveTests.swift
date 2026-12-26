@@ -168,6 +168,10 @@ struct DemoArchiveTests {
                 let asked = try await client.urlSession.data(for: client.request(for: .media(ref: chat.ref,
                                                                                             key: media.key)))
                 #expect((asked.1 as? HTTPURLResponse)?.statusCode == 200, "no bundled file for \(chat.ref)/\(media.key)")
+                // A document leaves the app as the original file. The demo's photos and videos are smaller copies.
+                if media.key.hasSuffix("_document") {
+                    #expect(asked.0.count == media.fileSize, "\(chat.ref)/\(media.key) is not the original file")
+                }
             }
         }
         #expect(files > 27, "only the photos are bundled")
@@ -179,7 +183,7 @@ struct DemoArchiveTests {
         let store = FakeArchive.store(vault: vault)
         await store.restore()
         #expect(store.phase == .connect)
-        await store.startDemo()
+        try await store.startDemo()
         guard case let .ready(session) = store.phase else {
             Issue.record("the demo did not open: \(store.phase)")
             return
@@ -191,7 +195,7 @@ struct DemoArchiveTests {
         #expect(stats.chats == 17)
         await store.signOut()
         #expect(store.phase == .connect)
-        #expect(!store.lastSignOutWasLocalOnly)
+        #expect(store.signOutUnconfirmedAt == nil)
     }
 
     @Test("A real server is never a demo")
