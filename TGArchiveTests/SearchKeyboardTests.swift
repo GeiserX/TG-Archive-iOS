@@ -262,13 +262,14 @@ struct SearchKeyboardTests {
         let navigation = try #require(Self.stack(screen.window.rootViewController))
         func field() -> UITextField? { navigation.topViewController?.navigationItem.searchController?.searchBar.searchTextField }
         #expect(await screen.wait { _ in field()?.window != nil })
-        #expect(try #require(field()).becomeFirstResponder())
+        let returning = field()
+        #expect(returning?.becomeFirstResponder() == true)
         try await Task.sleep(for: .milliseconds(500))
         path.screens = [1]
         try await Self.settle(navigation, at: 2, in: screen)
         let focus = Counter()
         let token = NotificationCenter.default.addObserver(
-            forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { _ in
+            forName: UITextField.textDidBeginEditingNotification, object: try #require(returning), queue: .main) { _ in
                 MainActor.assumeIsolated { focus.count += 1 }
             }
         defer { NotificationCenter.default.removeObserver(token) }
@@ -276,7 +277,13 @@ struct SearchKeyboardTests {
         atOnce.disablesAnimations = true
         withTransaction(atOnce) { path.screens = [] }
         // iOS gives the field its focus back some time after the list has appeared.
-        #expect(await screen.wait { _ in focus.count > 0 }, "iOS no longer gives the focus back")
+        var hadTransition = false
+        #expect(await screen.wait { _ in
+            if navigation.transitionCoordinator != nil { hadTransition = true }
+            return focus.count > 0
+        }, "iOS no longer gives this field the focus back")
+        #expect(!hadTransition, "the return had an animation")
+        #expect(field() === returning)
         #expect(await screen.wait { _ in field()?.isFirstResponder == false }, "the keyboard came back over the list")
         #expect(try #require(field()).becomeFirstResponder())
         await Self.nextTurns()

@@ -140,6 +140,7 @@ final class SplitLayoutTests: DemoTestCase {
 
         field.tap()
         XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard any more")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard on the screen to close")
         // The next hit in the same chat: a new thread at another message.
         let chat = hit.identifier.split(separator: ".").dropLast().joined(separator: ".")
         let second = elements(prefixed: chat + ".").element(boundBy: 1)
@@ -193,7 +194,7 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard any more")
 
         tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
-        XCTAssertFalse(searchGetsFocus(), "the keyboard is open over the forum")
+        assertNoKeyboard(over: "the forum")
         try goBackInTheSidebar(from: "Maker Space")
         assertKeyboardStaysClosed()
         XCTAssertEqual(rows.count, 2, "the list lost its filter after the forum")
@@ -205,7 +206,7 @@ final class SplitLayoutTests: DemoTestCase {
         field.typeText("\n")
         XCTAssertFalse(searchGetsFocus(), "Return did not close the keyboard")
         tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
-        XCTAssertFalse(searchGetsFocus(), "the keyboard is open over the forum")
+        assertNoKeyboard(over: "the forum")
         try goBackInTheSidebar(from: "Maker Space")
         assertKeyboardStaysClosed()
         field.tap()
@@ -415,6 +416,13 @@ final class SplitLayoutTests: DemoTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         } while Date() < deadline
         return searchHasFocus
+    }
+
+    /// The keyboard itself: the search field is not on every screen. It goes, and does not come back in the next 1.5 seconds.
+    private func assertNoKeyboard(over screen: String, line: UInt = #line) {
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "the keyboard is open over \(screen)", line: line)
+        XCTAssertFalse(keyboard.waitForExistence(timeout: 1.5), "the keyboard came back over \(screen)", line: line)
     }
 
     private func goBackInTheSidebar(from title: String, line: UInt = #line) throws {
