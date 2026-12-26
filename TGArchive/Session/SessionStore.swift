@@ -111,7 +111,7 @@ final class SessionStore {
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var stopSteps: [@MainActor () async -> Void] = []
     @ObservationIgnored private var wipeSteps: [@MainActor () async -> Void] = []
-    /// The wipe of the session that just ended; a new sign-in waits for it.
+    /// The end of the last session, on the server and here. Everything that ends one or starts one waits for it.
     @ObservationIgnored private var teardown: Task<Void, Never>?
     /// The servers that asked to wait before the next sign-in, and before the next `GET /api/auth/check`, whoever sends it.
     /// Each try makes its own client, so the store remembers.
@@ -124,8 +124,9 @@ final class SessionStore {
         static let lastServer = "lastServer"
         static let lastUsername = "lastUsername"
         static let installMarker = "installMarker"
-        /// The Keychain can still hold a session that is over. Set until its deletion has worked.
-        static let cleanupPending = "cleanupPending"
+        /// The `id` of the only login that a launch may bring back, empty once it is over. Missing after an update from a
+        /// version that gave logins no `id`.
+        static let currentLogin = "currentLogin"
     }
 
     private enum Credential {
@@ -167,33 +168,28 @@ final class SessionStore {
                 return
             }
         }
-        if defaults.bool(forKey: Keys.cleanupPending) {
-            // What is stored belongs to a login that is over, whether or not it can be deleted now.
-            deleteStored()
-            cache.removeAllCachedResponses()
-            files.wipe()
-            phase = .connect
-            return
-        }
-        let stored: StoredSession?
+        let current = defaults.string(forKey: Keys.currentLogin)
+        var stored: StoredSession?
         do {
-            stored = try vault.load()
+            // Once the last login is over, what the Keychain holds does not count, whether or not it can be read.
+            if current != "" { stored = try vault.load() }
         } catch {
             // The session can be there and not readable now, so everything of it stays.
             Self.log.error("keychain read failed: \(String(describing: error), privacy: .public)")
             phase = .connect
             return
         }
-        guard let stored else {
-            phase = .connect
-            // An app that was closed in the middle of a sign-out has left them.
+        guard let stored, stored.id == current else {
+            // An app that was closed in the middle of a sign-out has left them, or the Keychain did not delete the login.
+            deleteStored()
             cache.removeAllCachedResponses()
-            files.wipe()
+            await files.clear()
+            phase = .connect
             return
         }
         if stored.isExpired(at: now()) {
             phase = .signIn(stored.server, prefilledToken: nil, reason: .expired)
-            await wipeLocal(client: nil)
+            await tearDown { await self.wipeLocal(client: nil) }
             return
         }
         let session = Session(stored: stored, client: makeClient(stored.server, cookie: stored.cookie))
@@ -273,7 +269,7 @@ final class SessionStore {
         if Task.isCancelled { throw .api(.transport(.cancelled)) }
         defaults.set(parsed.address.baseURL.absoluteString, forKey: Keys.lastServer)
         if !check.authRequired {
-            await startAnonymous(at: parsed.address)
+            startAnonymous(at: parsed.address)
             return
         }
         phase = .signIn(parsed.address, prefilledToken: parsed.token, reason: nil)
@@ -291,13 +287,15 @@ final class SessionStore {
     /// Opens the server shown on the sign-in screen without a login, for a server in anonymous mode.
     func continueAnonymously() async {
         guard case let .signIn(server, _, _) = phase else { return }
-        await startAnonymous(at: server)
+        await releaseCurrentSession()
+        startAnonymous(at: server)
     }
 
     /// "Try the demo": opens the invented archive bundled in the app. Nothing is stored, so a relaunch shows
-    /// the connect screen again, and Exit Demo goes back there like a Disconnect.
-    func startDemo() async {
+    /// the connect screen again, and Exit Demo goes back there like a Disconnect. Cancelled, it opens nothing.
+    func startDemo() async throws(SessionError) {
         await releaseCurrentSession()
+        if Task.isCancelled { throw .api(.transport(.cancelled)) }
         let stored = StoredSession(server: DemoArchive.address, cookie: nil, cookieExpires: nil, username: nil,
                                    role: .anonymous, noDownload: false)
         connectionProblem = nil
@@ -349,7 +347,7 @@ final class SessionStore {
         guard let cookie else {
             // `/api/login` on a server in anonymous mode answers 200 with a message and sets no cookie.
             if response.message != nil {
-                await startAnonymous(at: server)
+                startAnonymous(at: server)
                 return
             }
             throw .api(.decoding("no session cookie in the sign-in answer"))
@@ -378,7 +376,8 @@ final class SessionStore {
             cookieExpires: cookie.expiresDate,
             username: check.username ?? response.username,
             role: StoredSession.Role(serverRole: check.role ?? response.role),
-            noDownload: check.noDownload ?? response.noDownload ?? false
+            noDownload: check.noDownload ?? response.noDownload ?? false,
+            id: UUID().uuidString
         )
         save(stored)
         if case let .password(username, _) = credential {
@@ -389,19 +388,32 @@ final class SessionStore {
         phase = .ready(Session(stored: stored, client: signedIn))
     }
 
-    private func startAnonymous(at server: ServerAddress) async {
-        await releaseCurrentSession()
+    private func startAnonymous(at server: ServerAddress) {
         let stored = StoredSession(server: server, cookie: nil, cookieExpires: nil, username: nil,
-                                   role: .anonymous, noDownload: false)
+                                   role: .anonymous, noDownload: false, id: UUID().uuidString)
         save(stored)
         connectionProblem = nil
         if signOutUnconfirmedAt == server { signOutUnconfirmedAt = nil }
         phase = .ready(Session(stored: stored, client: makeClient(server, cookie: nil)))
     }
 
+    /// Runs the end of a session after the one before it, so none of them ever meets a newer session.
+    private func tearDown(_ work: @escaping @MainActor () async -> Void) async {
+        let last = teardown
+        let task = Task {
+            await last?.value
+            await work()
+        }
+        teardown = task
+        await task.value
+    }
+
     /// Ends the session this install holds, on the server and locally, without changing the phase.
     private func releaseCurrentSession() async {
-        await teardown?.value
+        await tearDown { await self.release() }
+    }
+
+    private func release() async {
         var client: APIClient?
         var stored: StoredSession?
         if case let .ready(session) = phase {
@@ -436,15 +448,13 @@ final class SessionStore {
             ? .connect
             : .signIn(stored.server, prefilledToken: nil, reason: nil)
         deleteStored()
-        let finished = Task {
+        await tearDown {
             await self.stopWork()
             if stored.cookie != nil {
                 self.signOutUnconfirmedAt = await self.logout(using: session.client) ? nil : stored.server
             }
             await self.wipeLocal(client: session.client)
         }
-        teardown = finished
-        await finished.value
     }
 
     /// The server ended the session: a 401 from any route other than sign-in, or the launch check. Runs the
@@ -455,9 +465,7 @@ final class SessionStore {
         if let client, client !== session.client { return }
         phase = .signIn(session.stored.server, prefilledToken: nil, reason: .ended)
         deleteStored()
-        let finished = Task { await self.wipeLocal(client: session.client) }
-        teardown = finished
-        await finished.value
+        await tearDown { await self.wipeLocal(client: session.client) }
     }
 
     // MARK: - Helpers
@@ -492,29 +500,27 @@ final class SessionStore {
         for step in wipeSteps {
             await step()
         }
-        files.wipe()
+        await files.clear()
     }
 
+    /// This login is the current one from before it is written: if the app is closed in between, or the write fails, an old
+    /// one that is still there does not count, and a new one that is there does.
     private func save(_ stored: StoredSession) {
+        defaults.set(stored.id, forKey: Keys.currentLogin)
+        defaults.set(true, forKey: Keys.installMarker)
         do {
             try vault.save(stored)
-            // It took the place of whatever was there.
-            defaults.removeObject(forKey: Keys.cleanupPending)
-            defaults.set(true, forKey: Keys.installMarker)
         } catch {
-            // What is there now, if anything, is not this session.
-            defaults.set(true, forKey: Keys.cleanupPending)
             Self.log.error("keychain write failed: \(String(describing: error), privacy: .public)")
         }
     }
 
-    /// The mark comes first and goes last: when the deletion fails, or the app is closed before it, no launch brings the
-    /// session back.
+    /// No login is current from before the deletion: when it fails, or the app is closed before it, no launch brings the
+    /// session back, and each one tries again.
     private func deleteStored() {
-        defaults.set(true, forKey: Keys.cleanupPending)
+        defaults.set("", forKey: Keys.currentLogin)
         do {
             try vault.delete()
-            defaults.removeObject(forKey: Keys.cleanupPending)
         } catch {
             Self.log.error("keychain delete failed: \(String(describing: error), privacy: .public)")
         }

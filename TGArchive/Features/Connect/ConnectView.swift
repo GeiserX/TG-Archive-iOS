@@ -131,8 +131,7 @@ struct ConnectView: View {
             Button {
                 addressFocused = false
                 Task { @MainActor in
-                    await store.startDemo()
-                    onConnected?()
+                    if await model.startDemo(using: store) { onConnected?() }
                 }
             } label: {
                 Label { Text("connect.demo") } icon: { Image(systemName: "sparkles.rectangle.stack") }

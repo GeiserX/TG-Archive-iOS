@@ -25,12 +25,22 @@ final class ConnectModel {
     @discardableResult
     func connect(using store: SessionStore, retrying: Bool = false) async -> Bool {
         guard canConnect else { return false }
+        return await run(keepsError: retrying) { [address] () async throws(SessionError) in try await store.connect(address) }
+    }
+
+    /// Opens the demo. True when the store shows it.
+    func startDemo(using store: SessionStore) async -> Bool {
+        guard !isConnecting else { return false }
+        return await run(keepsError: false) { () async throws(SessionError) in try await store.startDemo() }
+    }
+
+    private func run(keepsError: Bool, _ work: @escaping @MainActor () async throws(SessionError) -> Void) async -> Bool {
         isConnecting = true
-        if !retrying { error = nil }
+        if !keepsError { error = nil }
         defer { isConnecting = false }
-        let task = Task { [address] () async -> Result<Void, SessionError> in
+        let task = Task { () async -> Result<Void, SessionError> in
             do throws(SessionError) {
-                return .success(try await store.connect(address))
+                return .success(try await work())
             } catch {
                 return .failure(error)
             }
@@ -45,7 +55,7 @@ final class ConnectModel {
         }
     }
 
-    /// The user left the screen. An answer that still comes moves nothing.
+    /// The user left the screen. An answer that still comes moves nothing, and no demo opens.
     func cancel() {
         probe?.cancel()
     }

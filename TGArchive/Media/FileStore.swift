@@ -51,7 +51,7 @@ struct FileStore: Sendable {
     /// Moves a finished download to its place, unless its session is over. A sign-out ends the client before it wipes, and
     /// the wipe waits for this move or comes before it, so nothing of the old session lands after the wipe.
     func place(_ temporary: URL, at target: URL, from client: APIClient) throws(MediaFailure) {
-        let failure: MediaFailure? = lock.withLock {
+        let failure: MediaFailure? = hold {
             if client.hasEnded { return .failed(.transport(.cancelled)) }
             do {
                 let manager = FileManager.default
@@ -70,8 +70,14 @@ struct FileStore: Sendable {
 
     /// Deletes every downloaded file.
     func wipe() {
-        lock.withLock { _ = try? FileManager.default.removeItem(at: root) }
+        hold { _ = try? FileManager.default.removeItem(at: root) }
     }
+
+    /// Nothing is put in its place and nothing is wiped meanwhile.
+    func hold<Result: Sendable>(_ work: @Sendable () -> Result) -> Result { lock.withLock(work) }
+
+    /// The same, off the main actor: many files take a while.
+    @concurrent func clear() async { wipe() }
 
     /// The last path component without separators, or nil when nothing is left. Dots and spaces at the start go
     /// together: a name like ` ..` would otherwise end up as the folder above, which a download replaces. A long name

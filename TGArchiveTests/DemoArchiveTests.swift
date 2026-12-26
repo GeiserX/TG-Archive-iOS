@@ -179,7 +179,7 @@ struct DemoArchiveTests {
         let store = FakeArchive.store(vault: vault)
         await store.restore()
         #expect(store.phase == .connect)
-        await store.startDemo()
+        try await store.startDemo()
         guard case let .ready(session) = store.phase else {
             Issue.record("the demo did not open: \(store.phase)")
             return

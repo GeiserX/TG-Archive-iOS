@@ -19,6 +19,8 @@ struct StoredSession: Codable, Hashable, Sendable {
     let username: String?
     let role: Role
     let noDownload: Bool
+    /// Made here at the sign-in, and says nothing about the login. None in one that an older version stored.
+    var id: String?
 
     func isExpired(at now: Date) -> Bool {
         guard let cookieExpires else { return false }

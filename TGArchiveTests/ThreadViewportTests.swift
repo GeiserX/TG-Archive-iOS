@@ -7,7 +7,7 @@ import UIKit
 struct ThreadViewportTests {
     @Test func resizeKeepsTheSameScrollViewportUntilItRebuilds() async throws {
         let store = SessionStore()
-        await store.startDemo()
+        try await store.startDemo()
         guard case let .ready(session) = store.phase else {
             Issue.record("the demo did not open")
             return

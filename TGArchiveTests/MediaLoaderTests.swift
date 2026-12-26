@@ -682,7 +682,7 @@ struct MediaWipeTests {
         let loads = load(8, from: loader)
         try await waitForThree(server, asked: 8)
         // Another sign-in releases the old session on a path of its own.
-        if opensTheDemo { await store.startDemo() } else { await store.signOut() }
+        if opensTheDemo { try await store.startDemo() } else { await store.signOut() }
         #expect(server.requests(to: "/api/logout").count == 1)
         #expect(originals(of: server) == 3, "a waiting photo started during the sign-out")
         for load in loads {
