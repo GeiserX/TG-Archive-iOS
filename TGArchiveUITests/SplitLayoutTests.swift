@@ -192,6 +192,7 @@ final class SplitLayoutTests: DemoTestCase {
             field.tap()
         }
         XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard any more")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard on the screen to close")
 
         tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
         assertNoKeyboard(over: "the forum")
