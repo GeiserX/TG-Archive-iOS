@@ -154,6 +154,7 @@ struct SearchKeyboardTests {
         #expect(try #require(row(Way.archived.row)).accessibilityActivate())
         #expect(await screen.wait { _ in row("Baker Street") != nil })
         try await Self.settle(navigation, at: 2, in: screen)
+        #expect(!first.isFirstResponder, "the keyboard stays over Archived")
         let second = try #require(field())
         #expect(second.becomeFirstResponder())
         // A forum opens in the sidebar of an iPad too.
@@ -161,6 +162,7 @@ struct SearchKeyboardTests {
         #expect(await screen.wait { _ in row("Baker Street") == nil && row("Old Band") != nil })
         #expect(try #require(row("Old Band")).accessibilityActivate())
         try await Self.settle(navigation, at: 3, in: screen)
+        #expect(!second.isFirstResponder, "the keyboard stays over the forum")
         if atOnce {
             navigation.popToRootViewController(animated: true)
         } else {
@@ -220,6 +222,7 @@ struct SearchKeyboardTests {
         }
         let navigation = try #require(Self.stack(screen.window.rootViewController))
         try await Self.settle(navigation, at: 2, in: screen)
+        #expect(!field.isFirstResponder, "the keyboard stays over the chat")
         navigation.popViewController(animated: true)
         try await Self.settle(navigation, at: 1, in: screen)
         let shown = try #require(screen.views(UISearchTextField.self).first)

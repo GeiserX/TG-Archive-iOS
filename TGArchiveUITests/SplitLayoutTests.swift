@@ -193,6 +193,7 @@ final class SplitLayoutTests: DemoTestCase {
         XCTAssertTrue(hasFocus(field), "a tap in the search field does not open the keyboard any more")
 
         tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
+        XCTAssertFalse(searchGetsFocus(), "the keyboard is open over the forum")
         try goBackInTheSidebar(from: "Maker Space")
         assertKeyboardStaysClosed()
         XCTAssertEqual(rows.count, 2, "the list lost its filter after the forum")
@@ -204,6 +205,7 @@ final class SplitLayoutTests: DemoTestCase {
         field.typeText("\n")
         XCTAssertFalse(searchGetsFocus(), "Return did not close the keyboard")
         tap(chatRow("Maker Space"), toShow: elements(prefixed: "topic.row.").firstMatch)
+        XCTAssertFalse(searchGetsFocus(), "the keyboard is open over the forum")
         try goBackInTheSidebar(from: "Maker Space")
         assertKeyboardStaysClosed()
         field.tap()
