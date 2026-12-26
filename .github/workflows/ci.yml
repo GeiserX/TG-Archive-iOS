@@ -28,11 +28,11 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 120
     # The test-count floor; raise it when a change adds tests. scripts/mini-test.sh reads it by name.
-    # 442 = 425 unit tests plus 17 iPhone UI tests, four of them the iPhone-only sign-in rotation tests. The four
+    # 458 = 441 unit tests plus 17 iPhone UI tests, four of them the iPhone-only sign-in rotation tests. The four
     # unit tests against the demo have a floor of their own, so that others cannot make up for them.
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      MIN_TESTS_IPHONE: 442
+      MIN_TESTS_IPHONE: 458
       MIN_TESTS_LIVE: 4
     steps:
       - &checkout
